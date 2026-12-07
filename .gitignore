@@ -26,3 +26,6 @@ Steps file ChessBase/
 *.cib*
 *.cit*
 *.pgn
+
+.vercel
+.env*

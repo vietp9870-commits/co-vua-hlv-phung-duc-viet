@@ -1,0 +1,24 @@
+node_modules
+dist
+.git
+.env.local
+co-vua-hlv-phung-duc-viet
+Steps file ChessBase
+*.cbh
+*.cbg
+*.cba
+*.cbb
+*.cbc
+*.cbe
+*.cbgi
+*.cbj
+*.cbl
+*.cbm
+*.cbp
+*.cbs
+*.cbt
+*.cbtt
+*.cbv
+*.cib*
+*.cit*
+*.pgn
