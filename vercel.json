@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/lichess/:path*",
+      "destination": "https://lichess.org/api/:path*"
+    },
+    {
+      "source": "/api/chesscom/:path*",
+      "destination": "https://api.chess.com/pub/:path*"
+    }
+  ]
+}

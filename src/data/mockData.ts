@@ -1,0 +1,67 @@
+import { Puzzle } from '../types';
+
+export const FALLBACK_PUZZLES: Puzzle[] = [
+  {
+    id: 'fallback-mate1-backrank',
+    title: 'Chiếu hết hàng ngang cuối',
+    fen: '6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1',
+    solutionMoves: ['Rd8#'],
+    instruction: 'Quân Trắng đi: Tìm nước chiếu hết trong 1 bước.',
+    hint: 'Di chuyển quân Xe từ ô d1 lên hàng ngang số 8.',
+    stars: 2,
+    source: 'lichess',
+    lichessThemes: ['mateIn1', 'backRankMate'],
+  },
+  {
+    id: 'fallback-mate1-queen',
+    title: 'Phối hợp Hậu và Tượng chiếu hết',
+    fen: '5rk1/5ppp/5Q2/8/8/8/1B3PPP/6K1 w - - 0 1',
+    solutionMoves: ['Qxg7#'],
+    instruction: 'Quân Trắng đi: Tìm nước chiếu hết trong 1 bước.',
+    hint: 'Quân Tượng ở b2 đang yểm trợ đường chéo tới ô g7.',
+    stars: 2,
+    source: 'lichess',
+    lichessThemes: ['mateIn1'],
+  },
+  {
+    id: 'fallback-hanging-queen',
+    title: 'Bắt quân không có bảo vệ',
+    fen: 'r5k1/5p1p/6p1/4q3/8/1P6/PB3PPP/6K1 w - - 0 1',
+    solutionMoves: ['Bxe5'],
+    instruction: 'Quân Trắng đi: Bắt quân đối phương không được bảo vệ.',
+    hint: 'Quan sát đường chéo từ quân Tượng ở ô b2 lên ô e5.',
+    stars: 2,
+    source: 'lichess',
+    lichessThemes: ['hangingPiece'],
+  },
+  {
+    id: 'fallback-mate2-battery',
+    title: 'Phối hợp Xe và Hậu chiếu hết (2 bước)',
+    fen: '2r3k1/5ppp/8/8/8/3R4/5PPP/3Q2K1 w - - 0 1',
+    solutionMoves: ['Rd8+', 'Rxd8', 'Qxd8#'],
+    instruction: 'Quân Trắng đi: Phối hợp chiếu hết trong 2 bước.',
+    hint: 'Đưa quân Xe ở d3 lên d8 chiếu trước để mở đường cho Hậu.',
+    stars: 3,
+    source: 'lichess',
+    lichessThemes: ['mateIn2', 'sacrifice'],
+  },
+  {
+    id: 'fallback-mate2-ladder',
+    title: 'Hai Xe chiếu hết (2 bước)',
+    fen: '8/6k1/R7/8/8/8/6K1/1R6 w - - 0 1',
+    solutionMoves: ['Rb7+', 'Kg8', 'Ra8#'],
+    instruction: 'Quân Trắng đi: Dùng hai Xe dồn Vua đối phương chiếu hết trong 2 bước.',
+    hint: 'Đưa Xe ở b1 lên b7 chiếu để ép Vua Đen lùi về hàng 8.',
+    stars: 3,
+    source: 'lichess',
+    lichessThemes: ['mateIn2', 'endgame'],
+  },
+];
+
+export const LEADERBOARD_COMPETITORS = [
+  { id: 'lb-1', name: 'Minh Khôi', handle: 'Lichess • @minhkhoi_vn', stars: 45 },
+  { id: 'lb-2', name: 'Bảo Ngọc', handle: 'Chess.com • @baongoc_chess', stars: 38 },
+  { id: 'lb-3', name: 'Gia Huy', handle: 'Lichess • @giahuy_rapid', stars: 30 },
+  { id: 'lb-4', name: 'Hoàng Nam', handle: 'Chess.com • @hoangnam_kt', stars: 22 },
+  { id: 'lb-5', name: 'Tuệ Nhi', handle: 'Lichess • @tuenhi_club', stars: 15 },
+];

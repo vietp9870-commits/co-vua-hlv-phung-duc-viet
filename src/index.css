@@ -1,0 +1,35 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@layer components {
+  .btn-black {
+    @apply bg-stone-900 hover:bg-stone-800 text-white font-semibold rounded-xl px-4 py-2.5 transition-colors shadow-sm disabled:opacity-50;
+  }
+
+  .btn-brown {
+    @apply bg-[#8B5E3C] hover:bg-[#734B2E] text-white font-semibold rounded-xl px-4 py-2.5 transition-colors shadow-sm disabled:opacity-50;
+  }
+
+  .btn-white {
+    @apply bg-white hover:bg-[#FAF7F2] text-stone-800 font-semibold rounded-xl px-4 py-2.5 border border-stone-300 transition-colors disabled:opacity-50;
+  }
+
+  .card-clean {
+    @apply bg-white rounded-2xl border border-stone-200 shadow-sm;
+  }
+}
+
+/* Prevent touch scrolling while dragging chess pieces on iPad/tablets */
+.chessboard-touch-guard {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}

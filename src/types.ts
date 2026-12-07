@@ -1,0 +1,99 @@
+export type TabId = 'home' | 'daily' | 'bear' | 'practice' | 'profile';
+
+export type PracticeTopicId =
+  | 'fork'
+  | 'pin'
+  | 'capturingDefender'
+  | 'skewer'
+  | 'mateIn1'
+  | 'mateIn2';
+
+export type ChessPlatform = 'lichess' | 'chesscom';
+
+export interface PlatformRatings {
+  rapid?: number;
+  blitz?: number;
+  puzzle?: number;
+}
+
+export interface VerifiedPlatformInfo {
+  platform: ChessPlatform;
+  username: string;
+  normalizedId: string;
+  profileUrl: string;
+  avatarUrl?: string;
+  title?: string;
+  ratings: PlatformRatings;
+  verifiedAt: string;
+}
+
+export interface RegisteredAccount {
+  id: string;
+  platform: ChessPlatform;
+  platformUsername: string;
+  profileUrl: string;
+  platformAvatarUrl?: string;
+  platformTitle?: string;
+  ratings: PlatformRatings;
+  passwordHash: string;
+  createdAt: string;
+  lastLoginAt: string;
+  profile: KidProfile;
+}
+
+export interface Puzzle {
+  id: string;
+  title: string;
+  fen: string;
+  solutionMoves: string[];
+  instruction: string;
+  hint: string;
+  stars: number;
+  source?: 'lichess' | 'steps' | 'coach';
+  lichessId?: string;
+  lichessRating?: number;
+  lichessThemes?: string[];
+  topicAngle?: PracticeTopicId;
+  stepsBook?: string;
+  stepsChapter?: string;
+  lastOpponentMove?: { from: string; to: string };
+  createdAt?: string;
+}
+
+export interface DailyQuestItem {
+  questId: string;
+  slotLabel: string;
+  themeLabel: string;
+  starsReward: number;
+  puzzle: Puzzle;
+}
+
+export interface DailyQuestSet {
+  date: string; // YYYY-MM-DD
+  quests: DailyQuestItem[];
+  allCompletedBonusStars: number;
+}
+
+export type BearLevel = 'cub' | 'panda' | 'grizzly';
+
+export interface KidProfile {
+  name: string;
+  totalStars: number;
+  /** Solved puzzle IDs in Free Theme Practice */
+  solvedPuzzleIds: string[];
+  /** Map of date (YYYY-MM-DD) -> array of completed questIds */
+  dailyCompletedByDate: Record<string, string[]>;
+  /** Dates (YYYY-MM-DD) where the 5/5 full daily completion bonus was claimed */
+  dailyBonusDates: string[];
+  streakDays: number;
+  lastActiveDate: string;
+  soundEnabled: boolean;
+  bearStats: {
+    cubWins: number;
+    cubGames: number;
+    pandaWins: number;
+    pandaGames: number;
+    grizzlyWins: number;
+    grizzlyGames: number;
+  };
+}

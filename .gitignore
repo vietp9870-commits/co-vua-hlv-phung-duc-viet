@@ -1,0 +1,28 @@
+node_modules
+dist
+dist-ssr
+*.local
+.DS_Store
+.vercel
+
+# Raw source folders already extracted into public/
+co-vua-hlv-phung-duc-viet/
+Steps file ChessBase/
+*.cbh
+*.cbg
+*.cba
+*.cbb
+*.cbc
+*.cbe
+*.cbgi
+*.cbj
+*.cbl
+*.cbm
+*.cbp
+*.cbs
+*.cbt
+*.cbtt
+*.cbv
+*.cib*
+*.cit*
+*.pgn
