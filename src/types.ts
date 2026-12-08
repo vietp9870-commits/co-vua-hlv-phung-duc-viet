@@ -1,4 +1,13 @@
-export type TabId = 'home' | 'daily' | 'bear' | 'practice' | 'profile';
+export type TabId =
+  | 'home'
+  | 'daily'
+  | 'homework'
+  | 'bear'
+  | 'practice'
+  | 'coach'
+  | 'profile';
+
+export type UserRole = 'student' | 'coach';
 
 export type PracticeTopicId =
   | 'fork'
@@ -29,6 +38,7 @@ export interface VerifiedPlatformInfo {
 
 export interface RegisteredAccount {
   id: string;
+  role?: UserRole;
   platform: ChessPlatform;
   platformUsername: string;
   profileUrl: string;
@@ -74,6 +84,37 @@ export interface DailyQuestSet {
   allCompletedBonusStars: number;
 }
 
+export type TournamentStatus = 'upcoming' | 'ongoing' | 'finished';
+
+export interface TournamentInfo {
+  id: string;
+  title: string;
+  dateText: string;
+  location: string;
+  format: string;
+  status: TournamentStatus;
+  registrationUrl?: string;
+  description: string;
+  updatedAt: string;
+}
+
+export interface HomeworkAttachmentMeta {
+  fileId: string;
+  fileName: string;
+  fileSize: number;
+}
+
+export interface HomeworkAssignment {
+  id: string;
+  title: string;
+  description: string;
+  dueDate?: string;
+  externalUrl?: string;
+  pdfAttachment?: HomeworkAttachmentMeta;
+  puzzles: Puzzle[];
+  createdAt: string;
+}
+
 export type BearLevel = 'cub' | 'panda' | 'grizzly';
 
 export interface KidProfile {
@@ -81,7 +122,11 @@ export interface KidProfile {
   totalStars: number;
   /** Solved puzzle IDs in Free Theme Practice */
   solvedPuzzleIds: string[];
-  /** Map of date (YYYY-MM-DD) -> array of completed questIds */
+  /** Solved puzzle IDs inside Coach Homework Assignments */
+  completedHomeworkPuzzleIds: string[];
+  /** Homework assignment IDs marked done (for PDF/link-only assignments or full sets) */
+  completedHomeworkIds: string[];
+  /** Map of date (YYYY-MM-DD) -> array of completed questIds (strictly max 5/day) */
   dailyCompletedByDate: Record<string, string[]>;
   /** Dates (YYYY-MM-DD) where the 5/5 full daily completion bonus was claimed */
   dailyBonusDates: string[];

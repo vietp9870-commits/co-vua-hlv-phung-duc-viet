@@ -438,11 +438,47 @@ export async function fetchLichessPuzzleBatch(options: {
   return results;
 }
 
+function hashDateSeed(dateStr: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < dateStr.length; i++) {
+    h ^= dateStr.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+const DAILY_ROTATION_THEMES: {
+  themeLabel: string;
+  angle: string;
+  difficulty: LichessDifficulty;
+}[] = [
+  { themeLabel: 'Đòn Tấn công đôi', angle: 'fork', difficulty: 'easier' },
+  { themeLabel: 'Đòn Ghim quân', angle: 'pin', difficulty: 'easier' },
+  { themeLabel: 'Tiêu diệt quân phòng thủ', angle: 'capturingDefender', difficulty: 'easier' },
+  { themeLabel: 'Đòn Xiên quân', angle: 'skewer', difficulty: 'easier' },
+  { themeLabel: 'Chiếu hết trong 1 nước', angle: 'mateIn1', difficulty: 'easier' },
+  { themeLabel: 'Chiếu hết trong 2 nước', angle: 'mateIn2', difficulty: 'easiest' },
+  { themeLabel: 'Kỹ thuật Cờ tàn', angle: 'endgame', difficulty: 'easier' },
+  { themeLabel: 'Đòn Tấn công mở', angle: 'discoveredAttack', difficulty: 'easier' },
+];
+
 /**
- * Generate the 5 structured Daily Quests for today from Lichess.org.
- * Solving these 5 quests (+4 completion bonus = 15 stars/day max) is the ONLY way to earn Leaderboard Stars.
+ * Generate the 5 structured Daily Quests for `dateStr` (`YYYY-MM-DD`).
+ * Rotates themes by calendar date, avoids previously used daily puzzle IDs,
+ * and limits strictly to 5 quests/day (+4 completion bonus = 15 stars/day max).
  */
-export async function fetchDailyQuestsForDate(dateStr: string): Promise<DailyQuestSet> {
+export async function fetchDailyQuestsForDate(
+  dateStr: string,
+  excludedHistoryIds: string[] = [],
+  stepsPool: Puzzle[] = []
+): Promise<DailyQuestSet> {
+  const seed = hashDateSeed(dateStr);
+  const rotatedSlots: typeof DAILY_ROTATION_THEMES = [];
+  for (let k = 0; k < 4; k++) {
+    const pickIdx = (seed + k * 3) % DAILY_ROTATION_THEMES.length;
+    rotatedSlots.push(DAILY_ROTATION_THEMES[pickIdx]);
+  }
+
   const blueprint: {
     questId: string;
     slotLabel: string;
@@ -454,7 +490,7 @@ export async function fetchDailyQuestsForDate(dateStr: string): Promise<DailyQue
     {
       questId: `dq-${dateStr}-1`,
       slotLabel: 'Nhiệm vụ 1',
-      themeLabel: 'Bài tập Lichess của ngày',
+      themeLabel: `Bài tập Lichess ngày ${dateStr}`,
       angle: 'daily',
       difficulty: 'normal',
       starsReward: 3,
@@ -462,61 +498,80 @@ export async function fetchDailyQuestsForDate(dateStr: string): Promise<DailyQue
     {
       questId: `dq-${dateStr}-2`,
       slotLabel: 'Nhiệm vụ 2',
-      themeLabel: 'Đòn Chiếu hết',
-      angle: 'mateIn2',
-      difficulty: 'easiest',
+      themeLabel: rotatedSlots[0].themeLabel,
+      angle: rotatedSlots[0].angle,
+      difficulty: rotatedSlots[0].difficulty,
       starsReward: 2,
     },
     {
       questId: `dq-${dateStr}-3`,
       slotLabel: 'Nhiệm vụ 3',
-      themeLabel: 'Đòn Bắt đôi (Fork)',
-      angle: 'fork',
-      difficulty: 'easier',
+      themeLabel: rotatedSlots[1].themeLabel,
+      angle: rotatedSlots[1].angle,
+      difficulty: rotatedSlots[1].difficulty,
       starsReward: 2,
     },
     {
       questId: `dq-${dateStr}-4`,
       slotLabel: 'Nhiệm vụ 4',
-      themeLabel: 'Đòn Ghim & Xiên quân',
-      angle: 'pin',
-      difficulty: 'easier',
+      themeLabel: rotatedSlots[2].themeLabel,
+      angle: rotatedSlots[2].angle,
+      difficulty: rotatedSlots[2].difficulty,
       starsReward: 2,
     },
     {
       questId: `dq-${dateStr}-5`,
       slotLabel: 'Nhiệm vụ 5',
-      themeLabel: 'Kỹ thuật Cờ tàn',
-      angle: 'endgame',
-      difficulty: 'easier',
+      themeLabel: rotatedSlots[3].themeLabel,
+      angle: rotatedSlots[3].angle,
+      difficulty: rotatedSlots[3].difficulty,
       starsReward: 2,
     },
   ];
 
   const quests: DailyQuestItem[] = [];
-  const usedPuzzleIds = new Set<string>();
+  const usedPuzzleIds = new Set<string>(excludedHistoryIds);
 
   for (let i = 0; i < blueprint.length; i++) {
     const spec = blueprint[i];
     let puzzle: Puzzle | null = null;
 
     if (spec.angle === 'daily') {
-      puzzle = await fetchLichessDailyPuzzle();
-    } else {
-      puzzle = await fetchOneLichessPuzzle({
-        angle: spec.angle,
-        difficulty: spec.difficulty,
-      });
-      if (puzzle && usedPuzzleIds.has(puzzle.id)) {
+      const daily = await fetchLichessDailyPuzzle();
+      if (daily && !usedPuzzleIds.has(daily.id)) {
+        puzzle = daily;
+      } else {
         puzzle = await fetchOneLichessPuzzle({
-          angle: spec.angle,
-          difficulty: 'easiest',
+          angle: 'mateIn2',
+          difficulty: 'normal',
         });
+      }
+    } else {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const candidate = await fetchOneLichessPuzzle({
+          angle: spec.angle,
+          difficulty: attempt < 2 ? spec.difficulty : 'normal',
+        });
+        if (candidate && !usedPuzzleIds.has(candidate.id)) {
+          puzzle = candidate;
+          break;
+        }
       }
     }
 
+    // Deterministic date-seeded fallback from Steps 506-puzzle pool or FALLBACK_PUZZLES if offline
     if (!puzzle) {
-      puzzle = { ...FALLBACK_PUZZLES[i % FALLBACK_PUZZLES.length] };
+      const pool = stepsPool.length > 0 ? stepsPool : FALLBACK_PUZZLES;
+      for (let offset = 0; offset < pool.length; offset++) {
+        const candidate = pool[(seed + i * 37 + offset) % pool.length];
+        if (!usedPuzzleIds.has(candidate.id)) {
+          puzzle = { ...candidate };
+          break;
+        }
+      }
+      if (!puzzle) {
+        puzzle = { ...FALLBACK_PUZZLES[(seed + i) % FALLBACK_PUZZLES.length] };
+      }
     }
 
     usedPuzzleIds.add(puzzle.id);

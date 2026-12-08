@@ -18,22 +18,31 @@ import {
   verifyChessPlatformAccount,
 } from '../utils/chessPlatformAuth';
 import { fireCelebrationConfetti, soundEngine } from '../utils/sound';
-import { createInitialPlayerProfile, getTodayStr, sanitizeDisplayName } from '../utils/storage';
+import {
+  buildCoachSessionAccount,
+  createInitialPlayerProfile,
+  getTodayStr,
+  sanitizeDisplayName,
+  verifyCoachPassword,
+} from '../utils/storage';
 
 interface AuthGatePageProps {
   accounts: RegisteredAccount[];
   onRegisterSuccess: (newAccount: RegisteredAccount) => void;
   onLoginSuccess: (account: RegisteredAccount) => void;
+  onCoachLoginSuccess: (coachAccount: RegisteredAccount) => void;
 }
 
 export const AuthGatePage: React.FC<AuthGatePageProps> = ({
   accounts,
   onRegisterSuccess,
   onLoginSuccess,
+  onCoachLoginSuccess,
 }) => {
-  const [mode, setMode] = useState<'register' | 'login'>(() =>
+  const [mode, setMode] = useState<'register' | 'login' | 'coach'>(() =>
     accounts.length > 0 ? 'login' : 'register'
   );
+  const [coachPasswordInput, setCoachPasswordInput] = useState('');
 
   const [platform, setPlatform] = useState<ChessPlatform>('lichess');
   const [usernameInput, setUsernameInput] = useState('');
@@ -185,6 +194,21 @@ export const AuthGatePage: React.FC<AuthGatePageProps> = ({
     onLoginSuccess(updatedAccount);
   };
 
+  const handleCoachLoginSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+
+    if (!verifyCoachPassword(coachPasswordInput.trim())) {
+      setErrorMsg('Mã xác thực HLV không chính xác.');
+      soundEngine.playWrong(true);
+      return;
+    }
+
+    const coachAcc = buildCoachSessionAccount();
+    soundEngine.playSuccess(true);
+    onCoachLoginSuccess(coachAcc);
+  };
+
   const alreadyRegisteredMatch = verifiedInfo
     ? accounts.find((a) => a.id === verifiedInfo.normalizedId)
     : undefined;
@@ -270,20 +294,20 @@ export const AuthGatePage: React.FC<AuthGatePageProps> = ({
 
           {/* RIGHT FORM PANEL */}
           <div className="lg:col-span-7 p-6 sm:p-8 space-y-5 bg-white">
-            <div className="grid grid-cols-2 gap-1.5 bg-wood-50 p-1 rounded-xl border border-stone-200">
+            <div className="grid grid-cols-3 gap-1.5 bg-wood-50 p-1 rounded-xl border border-stone-200">
               <button
                 type="button"
                 onClick={() => {
                   setMode('register');
                   setErrorMsg('');
                 }}
-                className={`py-2 px-3 rounded-lg font-semibold text-sm flex items-center justify-center gap-2 transition-colors ${
+                className={`py-2 px-2.5 rounded-lg font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors ${
                   mode === 'register'
                     ? 'bg-stone-900 text-white'
                     : 'text-stone-600 hover:text-stone-900'
                 }`}
               >
-                <UserPlus className="w-4 h-4" />
+                <UserPlus className="w-4 h-4 shrink-0" />
                 <span>Tạo tài khoản</span>
               </button>
 
@@ -293,86 +317,157 @@ export const AuthGatePage: React.FC<AuthGatePageProps> = ({
                   setMode('login');
                   setErrorMsg('');
                 }}
-                className={`py-2 px-3 rounded-lg font-semibold text-sm flex items-center justify-center gap-2 transition-colors ${
+                className={`py-2 px-2.5 rounded-lg font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors ${
                   mode === 'login'
                     ? 'bg-stone-900 text-white'
                     : 'text-stone-600 hover:text-stone-900'
                 }`}
               >
-                <LogIn className="w-4 h-4" />
-                <span>Đăng nhập ({accounts.length})</span>
+                <LogIn className="w-4 h-4 shrink-0" />
+                <span>Học viên ({accounts.length})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('coach');
+                  setErrorMsg('');
+                }}
+                className={`py-2 px-2.5 rounded-lg font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors ${
+                  mode === 'coach'
+                    ? 'bg-wood-600 text-white'
+                    : 'text-wood-800 hover:text-stone-900'
+                }`}
+              >
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>Vai trò HLV</span>
               </button>
             </div>
 
-            {/* Platform Selector */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold uppercase tracking-wide text-stone-500">
-                Chọn nền tảng liên kết
-              </label>
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => handleSelectPlatform('lichess')}
-                  className={`p-3 rounded-xl border text-left flex items-center gap-3 transition-colors ${
-                    platform === 'lichess'
-                      ? 'bg-stone-900 text-white border-stone-900'
-                      : 'bg-white text-stone-800 border-stone-300 hover:bg-wood-50'
-                  }`}
-                >
-                  <span
-                    className={`w-9 h-9 rounded-lg flex items-center justify-center text-xl shrink-0 ${
+            {mode !== 'coach' && (
+              /* Platform Selector */
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold uppercase tracking-wide text-stone-500">
+                  Chọn nền tảng liên kết
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectPlatform('lichess')}
+                    className={`p-3 rounded-xl border text-left flex items-center gap-3 transition-colors ${
                       platform === 'lichess'
-                        ? 'bg-white text-stone-900'
-                        : 'bg-wood-100 text-stone-900'
+                        ? 'bg-stone-900 text-white border-stone-900'
+                        : 'bg-white text-stone-800 border-stone-300 hover:bg-wood-50'
                     }`}
                   >
-                    ♞
-                  </span>
-                  <div className="min-w-0">
-                    <div className="font-bold text-sm">Lichess.org</div>
-                    <div
-                      className={`text-[11px] truncate ${
-                        platform === 'lichess' ? 'text-stone-300' : 'text-stone-500'
+                    <span
+                      className={`w-9 h-9 rounded-lg flex items-center justify-center text-xl shrink-0 ${
+                        platform === 'lichess'
+                          ? 'bg-white text-stone-900'
+                          : 'bg-wood-100 text-stone-900'
                       }`}
                     >
-                      Tài khoản Lichess
+                      ♞
+                    </span>
+                    <div className="min-w-0">
+                      <div className="font-bold text-sm">Lichess.org</div>
+                      <div
+                        className={`text-[11px] truncate ${
+                          platform === 'lichess' ? 'text-stone-300' : 'text-stone-500'
+                        }`}
+                      >
+                        Tài khoản Lichess
+                      </div>
                     </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSelectPlatform('chesscom')}
+                    className={`p-3 rounded-xl border text-left flex items-center gap-3 transition-colors ${
+                      platform === 'chesscom'
+                        ? 'bg-wood-600 text-white border-wood-600'
+                        : 'bg-white text-stone-800 border-stone-300 hover:bg-wood-50'
+                    }`}
+                  >
+                    <span
+                      className={`w-9 h-9 rounded-lg flex items-center justify-center text-xl shrink-0 ${
+                        platform === 'chesscom'
+                          ? 'bg-white text-wood-700'
+                          : 'bg-wood-100 text-wood-800'
+                      }`}
+                    >
+                      ♟
+                    </span>
+                    <div className="min-w-0">
+                      <div className="font-bold text-sm">Chess.com</div>
+                      <div
+                        className={`text-[11px] truncate ${
+                          platform === 'chesscom' ? 'text-wood-100' : 'text-stone-500'
+                        }`}
+                      >
+                        Tài khoản Chess.com
+                      </div>
+                    </div>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {mode === 'coach' ? (
+              <form onSubmit={handleCoachLoginSubmit} className="space-y-4 pt-1">
+                <div className="p-4 rounded-xl bg-wood-50 border border-wood-200 space-y-1.5">
+                  <div className="flex items-center gap-2 text-stone-900 font-bold text-sm">
+                    <ShieldCheck className="w-4 h-4 text-wood-700" />
+                    <span>Đăng nhập Quản trị Huấn Luyện Viên</span>
                   </div>
-                </button>
+                  <p className="text-xs text-stone-600 leading-relaxed">
+                    Dành riêng cho HLV Phùng Đức Việt: quản lý & xóa tài khoản học viên, cập nhật thông tin giải đấu và giao bài tập về nhà (FEN, PGN, PDF).
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wide text-stone-500 mb-1">
+                    Mật khẩu / Mã xác thực HLV *
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-stone-400 absolute left-3 top-3" />
+                    <input
+                      type={showPass ? 'text' : 'password'}
+                      required
+                      value={coachPasswordInput}
+                      onChange={(e) => {
+                        setCoachPasswordInput(e.target.value);
+                        setErrorMsg('');
+                      }}
+                      placeholder="Nhập mật khẩu HLV..."
+                      className="w-full pl-9 pr-9 py-2.5 rounded-xl border border-stone-300 focus:border-wood-600 focus:outline-none text-sm font-medium text-stone-900"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPass((s) => !s)}
+                      className="absolute right-3 top-2.5 text-stone-400 hover:text-stone-700"
+                    >
+                      {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {errorMsg && (
+                  <div className="p-3 rounded-xl bg-stone-100 border border-stone-300 text-xs font-semibold text-stone-800">
+                    {errorMsg}
+                  </div>
+                )}
 
                 <button
-                  type="button"
-                  onClick={() => handleSelectPlatform('chesscom')}
-                  className={`p-3 rounded-xl border text-left flex items-center gap-3 transition-colors ${
-                    platform === 'chesscom'
-                      ? 'bg-wood-600 text-white border-wood-600'
-                      : 'bg-white text-stone-800 border-stone-300 hover:bg-wood-50'
-                  }`}
+                  type="submit"
+                  className="w-full btn-brown py-3 text-sm sm:text-base flex items-center justify-center gap-2"
                 >
-                  <span
-                    className={`w-9 h-9 rounded-lg flex items-center justify-center text-xl shrink-0 ${
-                      platform === 'chesscom'
-                        ? 'bg-white text-wood-700'
-                        : 'bg-wood-100 text-wood-800'
-                    }`}
-                  >
-                    ♟
-                  </span>
-                  <div className="min-w-0">
-                    <div className="font-bold text-sm">Chess.com</div>
-                    <div
-                      className={`text-[11px] truncate ${
-                        platform === 'chesscom' ? 'text-wood-100' : 'text-stone-500'
-                      }`}
-                    >
-                      Tài khoản Chess.com
-                    </div>
-                  </div>
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Đăng nhập Vai trò HLV</span>
                 </button>
-              </div>
-            </div>
-
-            {mode === 'register' ? (
+              </form>
+            ) : mode === 'register' ? (
               <form onSubmit={handleRegisterSubmit} className="space-y-4">
                 <div className="space-y-1.5">
                   <label className="block text-xs font-semibold uppercase tracking-wide text-stone-500">
