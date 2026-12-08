@@ -20,20 +20,28 @@ import {
   HomeworkAssignment,
   Puzzle,
   RegisteredAccount,
+  SolveHistoryEntry,
   TournamentInfo,
   TournamentStatus,
 } from '../types';
 import { deleteHomeworkPdfBlob, saveHomeworkPdfBlob } from '../utils/pdfStore';
-import { saveCoachPassword, verifyCoachPassword } from '../utils/storage';
+import {
+  fetchSolveHistoryForAccount,
+  updateCoachPasswordOnline,
+  uploadHomeworkPdfToSupabase,
+  verifyCoachPasswordOnline,
+} from '../utils/supabaseDb';
 
 interface CoachAdminPageProps {
   accounts: RegisteredAccount[];
   tournaments: TournamentInfo[];
   homeworks: HomeworkAssignment[];
   todayStr: string;
-  onDeleteAccount: (accountId: string) => void;
-  onSaveTournaments: (next: TournamentInfo[]) => void;
-  onSaveHomeworks: (next: HomeworkAssignment[]) => void;
+  onDeleteAccount: (accountId: string) => Promise<void> | void;
+  onUpsertTournament: (item: TournamentInfo) => Promise<void> | void;
+  onDeleteTournament: (id: string) => Promise<void> | void;
+  onPublishHomework: (hw: HomeworkAssignment) => Promise<void> | void;
+  onDeleteHomework: (hw: HomeworkAssignment) => Promise<void> | void;
 }
 
 type CoachSection = 'accounts' | 'tournaments' | 'homeworks' | 'security';
@@ -204,14 +212,32 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
   homeworks,
   todayStr,
   onDeleteAccount,
-  onSaveTournaments,
-  onSaveHomeworks,
+  onUpsertTournament,
+  onDeleteTournament,
+  onPublishHomework,
+  onDeleteHomework,
 }) => {
   const [section, setSection] = useState<CoachSection>('accounts');
 
   // 1. Account Management State
   const [accountQuery, setAccountQuery] = useState('');
   const [confirmDeleteAccId, setConfirmDeleteAccId] = useState<string | null>(null);
+  const [viewingHistoryAccId, setViewingHistoryAccId] = useState<string | null>(null);
+  const [studentHistory, setStudentHistory] = useState<SolveHistoryEntry[]>([]);
+  const [loadingStudentHistory, setLoadingStudentHistory] = useState(false);
+
+  const handleToggleStudentHistory = async (accountId: string) => {
+    if (viewingHistoryAccId === accountId) {
+      setViewingHistoryAccId(null);
+      setStudentHistory([]);
+      return;
+    }
+    setViewingHistoryAccId(accountId);
+    setLoadingStudentHistory(true);
+    const rows = await fetchSolveHistoryForAccount(accountId, 25);
+    setStudentHistory(rows);
+    setLoadingStudentHistory(false);
+  };
 
   const studentAccounts = useMemo(() => {
     const q = accountQuery.trim().toLowerCase();
@@ -260,7 +286,7 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
     setTourNotice('');
   };
 
-  const handleSubmitTournament = (e: React.FormEvent) => {
+  const handleSubmitTournament = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!tourTitle.trim() || !tourDateText.trim()) return;
 
@@ -276,22 +302,18 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
       updatedAt: new Date().toISOString(),
     };
 
-    const next = editingTourId
-      ? tournaments.map((t) => (t.id === editingTourId ? item : t))
-      : [item, ...tournaments];
-
-    onSaveTournaments(next);
+    await onUpsertTournament(item);
     resetTourForm();
     setTourNotice(
       editingTourId
-        ? 'Đã cập nhật thông tin giải đấu thành công.'
-        : 'Đã đăng thông tin giải đấu mới thành công.'
+        ? 'Đã cập nhật thông tin giải đấu lên CSDL Supabase.'
+        : 'Đã đăng thông tin giải đấu mới lên CSDL Supabase.'
     );
     setTimeout(() => setTourNotice(''), 3500);
   };
 
-  const handleDeleteTournament = (id: string) => {
-    onSaveTournaments(tournaments.filter((t) => t.id !== id));
+  const handleDeleteTournament = async (id: string) => {
+    await onDeleteTournament(id);
     if (editingTourId === id) resetTourForm();
     setConfirmDeleteTourId(null);
   };
@@ -376,13 +398,24 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
     try {
       let pdfMeta: HomeworkAssignment['pdfAttachment'] = undefined;
       if (hwPdfFile) {
+        const uploaded = await uploadHomeworkPdfToSupabase(hwPdfFile);
         const fileId = `pdf-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-        await saveHomeworkPdfBlob(fileId, hwPdfFile);
-        pdfMeta = {
-          fileId,
-          fileName: hwPdfFile.name,
-          fileSize: hwPdfFile.size,
-        };
+        if (uploaded) {
+          pdfMeta = {
+            fileId,
+            fileName: hwPdfFile.name,
+            fileSize: hwPdfFile.size,
+            pdfUrl: uploaded.pdfUrl,
+            pdfPath: uploaded.pdfPath,
+          };
+        } else {
+          await saveHomeworkPdfBlob(fileId, hwPdfFile);
+          pdfMeta = {
+            fileId,
+            fileName: hwPdfFile.name,
+            fileSize: hwPdfFile.size,
+          };
+        }
       }
 
       const newAssignment: HomeworkAssignment = {
@@ -396,27 +429,27 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
         createdAt: new Date().toISOString(),
       };
 
-      onSaveHomeworks([newAssignment, ...homeworks]);
+      await onPublishHomework(newAssignment);
       setHwTitle('');
       setHwDueDate('');
       setHwDesc('');
       setHwExternalUrl('');
       setHwPdfFile(null);
       setStagedPuzzles([]);
-      setHwSuccess('Đã giao Bài tập về nhà mới cho học viên thành công!');
+      setHwSuccess('Đã lưu và giao Bài tập về nhà lên CSDL Supabase thành công!');
       setTimeout(() => setHwSuccess(''), 4000);
     } catch {
-      setHwError('Không thể lưu tệp PDF trên trình duyệt. Vui lòng thử lại.');
+      setHwError('Không thể lưu Bài tập về nhà. Vui lòng thử lại.');
     } finally {
       setSavingHw(false);
     }
   };
 
   const handleDeleteHomework = async (hw: HomeworkAssignment) => {
-    if (hw.pdfAttachment?.fileId) {
+    if (hw.pdfAttachment?.fileId && !hw.pdfAttachment.pdfUrl) {
       await deleteHomeworkPdfBlob(hw.pdfAttachment.fileId);
     }
-    onSaveHomeworks(homeworks.filter((h) => h.id !== hw.id));
+    await onDeleteHomework(hw);
     setConfirmDeleteHwId(null);
   };
 
@@ -426,9 +459,10 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
   const [confirmCoachPass, setConfirmCoachPass] = useState('');
   const [passMsg, setPassMsg] = useState('');
 
-  const handleChangeCoachPassword = (e: React.FormEvent) => {
+  const handleChangeCoachPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!verifyCoachPassword(oldCoachPass)) {
+    const okOld = await verifyCoachPasswordOnline(oldCoachPass);
+    if (!okOld) {
       setPassMsg('Mật khẩu HLV hiện tại không đúng.');
       return;
     }
@@ -440,11 +474,11 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
       setPassMsg('Xác nhận mật khẩu mới không khớp.');
       return;
     }
-    saveCoachPassword(newCoachPass.trim());
+    await updateCoachPasswordOnline(newCoachPass.trim());
     setOldCoachPass('');
     setNewCoachPass('');
     setConfirmCoachPass('');
-    setPassMsg('Đã đổi mật khẩu HLV thành công!');
+    setPassMsg('Đã đồng bộ mật khẩu HLV mới lên Supabase!');
   };
 
   return (
@@ -619,12 +653,22 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
                     </div>
 
                     <div className="flex items-center gap-2 self-end md:self-center shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void handleToggleStudentHistory(acc.id);
+                        }}
+                        className="px-3 py-2 rounded-xl border border-stone-300 hover:bg-wood-50 text-stone-800 text-xs font-semibold transition-colors"
+                      >
+                        {viewingHistoryAccId === acc.id ? 'Đóng lịch sử' : 'Lịch sử làm bài'}
+                      </button>
+
                       {isConfirming ? (
                         <>
                           <button
                             type="button"
                             onClick={() => {
-                              onDeleteAccount(acc.id);
+                              void onDeleteAccount(acc.id);
                               setConfirmDeleteAccId(null);
                             }}
                             className="px-3 py-1.5 rounded-lg bg-stone-900 text-white text-xs font-bold"
@@ -653,6 +697,38 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {viewingHistoryAccId && (
+            <div className="p-4 rounded-xl bg-wood-50/60 border border-wood-200 space-y-2.5">
+              <h3 className="text-sm font-bold text-stone-900">
+                Lịch sử làm bài gần nhất —{' '}
+                {studentAccounts.find((s) => s.id === viewingHistoryAccId)?.profile.name || viewingHistoryAccId}
+              </h3>
+              {loadingStudentHistory ? (
+                <p className="text-xs text-stone-500">Đang tải lịch sử từ Supabase...</p>
+              ) : studentHistory.length === 0 ? (
+                <p className="text-xs text-stone-500">Học viên này chưa có bản ghi lịch sử làm bài nào.</p>
+              ) : (
+                <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                  {studentHistory.map((h) => (
+                    <div
+                      key={h.id}
+                      className="px-3 py-2 rounded-lg bg-white border border-stone-200 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <span className="font-medium text-stone-800 truncate">
+                        <strong>[{h.mode === 'daily' ? 'Nhiệm vụ ngày' : h.mode === 'homework' ? 'Bài về nhà' : 'Tự chọn'}]</strong>{' '}
+                        {h.puzzleTitle}
+                      </span>
+                      <span className="text-stone-500 shrink-0">
+                        {h.starsEarned > 0 ? `+${h.starsEarned} Sao • ` : ''}
+                        {new Date(h.solvedAt).toLocaleString('vi-VN')}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </section>

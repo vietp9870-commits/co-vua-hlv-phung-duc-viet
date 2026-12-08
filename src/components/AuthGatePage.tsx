@@ -23,8 +23,13 @@ import {
   createInitialPlayerProfile,
   getTodayStr,
   sanitizeDisplayName,
-  verifyCoachPassword,
 } from '../utils/storage';
+import {
+  computeUpdatedStreak,
+  findAccountByIdFromDb,
+  upsertAccountInDb,
+  verifyCoachPasswordOnline,
+} from '../utils/supabaseDb';
 
 interface AuthGatePageProps {
   accounts: RegisteredAccount[];
@@ -54,6 +59,7 @@ export const AuthGatePage: React.FC<AuthGatePageProps> = ({
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
+  const [submittingAuth, setSubmittingAuth] = useState(false);
 
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -105,27 +111,33 @@ export const AuthGatePage: React.FC<AuthGatePageProps> = ({
       if (!info) return;
     }
 
-    const existing = accounts.find((a) => a.id === info!.normalizedId);
+    setSubmittingAuth(true);
+    const remoteExisting = await findAccountByIdFromDb(info.normalizedId);
+    const existing = remoteExisting || accounts.find((a) => a.id === info!.normalizedId);
     if (existing) {
+      setSubmittingAuth(false);
       setErrorMsg(
         `Tài khoản ${info.platform === 'lichess' ? 'Lichess' : 'Chess.com'} "${
           info.username
-        }" đã được đăng ký. Vui lòng chuyển sang mục Đăng nhập.`
+        }" đã được đăng ký trên hệ thống. Vui lòng chuyển sang mục Đăng nhập.`
       );
       return;
     }
 
     if (!displayName.trim()) {
+      setSubmittingAuth(false);
       setErrorMsg('Vui lòng nhập tên hiển thị.');
       return;
     }
 
     if (password.length < 4) {
+      setSubmittingAuth(false);
       setErrorMsg('Mật khẩu cần có ít nhất 4 ký tự.');
       return;
     }
 
     if (password !== confirmPassword) {
+      setSubmittingAuth(false);
       setErrorMsg('Mật khẩu xác nhận không khớp.');
       return;
     }
@@ -133,6 +145,7 @@ export const AuthGatePage: React.FC<AuthGatePageProps> = ({
     const nowIso = new Date().toISOString();
     const newAccount: RegisteredAccount = {
       id: info.normalizedId,
+      role: 'student',
       platform: info.platform,
       platformUsername: info.username,
       profileUrl: info.profileUrl,
@@ -145,12 +158,14 @@ export const AuthGatePage: React.FC<AuthGatePageProps> = ({
       profile: createInitialPlayerProfile(displayName),
     };
 
+    await upsertAccountInDb(newAccount);
+    setSubmittingAuth(false);
     soundEngine.playSuccess(true);
     fireCelebrationConfetti();
     onRegisterSuccess(newAccount);
   };
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
 
@@ -161,13 +176,16 @@ export const AuthGatePage: React.FC<AuthGatePageProps> = ({
     }
 
     const lookupId = `${platform}:${clean.toLowerCase()}`;
-    const account = accounts.find((a) => a.id === lookupId);
+    setSubmittingAuth(true);
+    const remoteAccount = await findAccountByIdFromDb(lookupId);
+    const account = remoteAccount || accounts.find((a) => a.id === lookupId);
 
     if (!account) {
+      setSubmittingAuth(false);
       setErrorMsg(
         `Chưa tìm thấy tài khoản ${
           platform === 'lichess' ? 'Lichess' : 'Chess.com'
-        } "${clean}". Vui lòng tạo tài khoản mới trước.`
+        } "${clean}" trên hệ thống. Vui lòng tạo tài khoản mới trước.`
       );
       soundEngine.playWrong(true);
       return;
@@ -175,10 +193,18 @@ export const AuthGatePage: React.FC<AuthGatePageProps> = ({
 
     const attemptedHash = hashPassword(password, account.id);
     if (attemptedHash !== account.passwordHash) {
+      setSubmittingAuth(false);
       setErrorMsg('Mật khẩu không chính xác.');
       soundEngine.playWrong(true);
       return;
     }
+
+    const today = getTodayStr();
+    const streakInfo = computeUpdatedStreak(
+      account.profile.streakDays,
+      account.profile.lastActiveDate,
+      today
+    );
 
     const updatedAccount: RegisteredAccount = {
       ...account,
@@ -186,19 +212,25 @@ export const AuthGatePage: React.FC<AuthGatePageProps> = ({
       profile: {
         ...account.profile,
         name: sanitizeDisplayName(account.profile.name, account.platformUsername),
-        lastActiveDate: getTodayStr(),
+        streakDays: streakInfo.streakDays,
+        lastActiveDate: streakInfo.lastActiveDate,
       },
     };
 
+    await upsertAccountInDb(updatedAccount);
+    setSubmittingAuth(false);
     soundEngine.playMove(account.profile.soundEnabled);
     onLoginSuccess(updatedAccount);
   };
 
-  const handleCoachLoginSubmit = (e: React.FormEvent) => {
+  const handleCoachLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    setSubmittingAuth(true);
+    const ok = await verifyCoachPasswordOnline(coachPasswordInput.trim());
+    setSubmittingAuth(false);
 
-    if (!verifyCoachPassword(coachPasswordInput.trim())) {
+    if (!ok) {
       setErrorMsg('Mã xác thực HLV không chính xác.');
       soundEngine.playWrong(true);
       return;
@@ -461,10 +493,15 @@ export const AuthGatePage: React.FC<AuthGatePageProps> = ({
 
                 <button
                   type="submit"
+                  disabled={submittingAuth}
                   className="w-full btn-brown py-3 text-sm sm:text-base flex items-center justify-center gap-2"
                 >
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>Đăng nhập Vai trò HLV</span>
+                  {submittingAuth ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="w-4 h-4" />
+                  )}
+                  <span>{submittingAuth ? 'Đang xác thực...' : 'Đăng nhập Vai trò HLV'}</span>
                 </button>
               </form>
             ) : mode === 'register' ? (
@@ -614,13 +651,13 @@ export const AuthGatePage: React.FC<AuthGatePageProps> = ({
 
                 <button
                   type="submit"
-                  disabled={verifying}
+                  disabled={verifying || submittingAuth}
                   className="w-full btn-black py-3 text-sm sm:text-base flex items-center justify-center gap-2"
                 >
-                  {verifying ? (
+                  {verifying || submittingAuth ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Đang xác thực tài khoản...</span>
+                      <span>Đang lưu tài khoản lên hệ thống...</span>
                     </>
                   ) : (
                     <span>Hoàn tất đăng ký & Vào ứng dụng</span>
@@ -723,10 +760,15 @@ export const AuthGatePage: React.FC<AuthGatePageProps> = ({
 
                 <button
                   type="submit"
+                  disabled={submittingAuth}
                   className="w-full btn-black py-3 text-sm sm:text-base flex items-center justify-center gap-2"
                 >
-                  <LogIn className="w-4 h-4" />
-                  <span>Đăng nhập</span>
+                  {submittingAuth ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <LogIn className="w-4 h-4" />
+                  )}
+                  <span>{submittingAuth ? 'Đang kết nối CSDL...' : 'Đăng nhập'}</span>
                 </button>
               </form>
             )}

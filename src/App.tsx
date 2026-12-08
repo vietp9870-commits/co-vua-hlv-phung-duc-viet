@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AuthGatePage } from './components/AuthGatePage';
 import { BearBotPage } from './components/BearBotPage';
 import { CoachAdminPage } from './components/CoachAdminPage';
@@ -45,6 +45,22 @@ import {
   saveTournaments,
   saveUsedDailyPuzzleHistory,
 } from './utils/storage';
+import {
+  computeUpdatedStreak,
+  deleteAccountFromDb,
+  deleteHomeworkFromDb,
+  deleteTournamentFromDb,
+  fetchAllAccountsFromDb,
+  fetchDailyQuestSetFromDb,
+  fetchHomeworksFromDb,
+  fetchRecentDailyPuzzleIdsFromDb,
+  fetchTournamentsFromDb,
+  insertHomeworkInDb,
+  recordSolveHistoryInDb,
+  saveDailyQuestSetToDb,
+  upsertAccountInDb,
+  upsertTournamentInDb,
+} from './utils/supabaseDb';
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabId>('home');
@@ -74,11 +90,11 @@ export const App: React.FC = () => {
     () => (loadCurrentAccountId() === COACH_ACCOUNT_ID ? buildCoachSessionAccount() : null)
   );
 
-  // Coach-managed Tournaments & Homework Assignments
+  // Coach-managed Tournaments & Homework Assignments (synced with Supabase)
   const [tournaments, setTournaments] = useState<TournamentInfo[]>(() => loadTournaments());
   const [homeworks, setHomeworks] = useState<HomeworkAssignment[]>(() => loadHomeworks());
 
-  // 1. Daily Quests (ONLY source of Ranked Stars — strictly 5 quests/day, rotated daily)
+  // 1. Daily Quests (ONLY source of Ranked Stars — strictly 5 quests/day, shared via Supabase)
   const [dailyQuestSet, setDailyQuestSet] = useState<DailyQuestSet | null>(() =>
     loadCachedDailyQuestSet(getTodayStr())
   );
@@ -90,6 +106,51 @@ export const App: React.FC = () => {
   );
   const [stepsPuzzles, setStepsPuzzles] = useState<Puzzle[]>([]);
   const [loadingFreePuzzles, setLoadingFreePuzzles] = useState(false);
+
+  // Sync Accounts, Tournaments, and Homeworks from Supabase
+  const syncAllFromSupabase = useCallback(async (migrateLocal = false) => {
+    const [remoteAccounts, remoteTours, remoteHws] = await Promise.all([
+      fetchAllAccountsFromDb(),
+      fetchTournamentsFromDb(),
+      fetchHomeworksFromDb(),
+    ]);
+
+    if (remoteAccounts) {
+      let mergedAccounts = remoteAccounts;
+      if (migrateLocal) {
+        const localOnly = loadAccounts().filter(
+          (loc) =>
+            loc.id !== COACH_ACCOUNT_ID &&
+            !remoteAccounts.some((rem) => rem.id === loc.id)
+        );
+        if (localOnly.length > 0) {
+          await Promise.all(localOnly.map((acc) => upsertAccountInDb(acc)));
+          mergedAccounts = [...remoteAccounts, ...localOnly];
+        }
+      }
+      setAccounts(mergedAccounts);
+      saveAccounts(mergedAccounts);
+    }
+
+    if (remoteTours) {
+      setTournaments(remoteTours);
+      saveTournaments(remoteTours);
+    }
+
+    if (remoteHws) {
+      setHomeworks(remoteHws);
+      saveHomeworks(remoteHws);
+    }
+  }, []);
+
+  useEffect(() => {
+    void syncAllFromSupabase(true);
+  }, [syncAllFromSupabase]);
+
+  // Refresh live data from Supabase when switching tabs
+  useEffect(() => {
+    void syncAllFromSupabase(false);
+  }, [activeTab, syncAllFromSupabase]);
 
   // Load 506 verified Steps Method puzzles from public/steps-puzzles.json
   useEffect(() => {
@@ -109,38 +170,57 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Load or Rotate Today's 5 Daily Quests whenever `todayStr` changes
+  // Load or Generate Today's Shared 5 Daily Quests via Supabase (`public.daily_quest_sets`)
   useEffect(() => {
-    const cached = loadCachedDailyQuestSet(todayStr);
-    if (cached && cached.date === todayStr) {
-      if (!dailyQuestSet || dailyQuestSet.date !== todayStr) {
-        setDailyQuestSet(cached);
-      }
-      return;
-    }
-
     let cancelled = false;
-    setLoadingDailyQuests(true);
-    const historyIds = loadUsedDailyPuzzleHistory();
 
-    fetchDailyQuestsForDate(todayStr, historyIds, stepsPuzzles)
-      .then((set) => {
-        if (cancelled) return;
-        setDailyQuestSet(set);
-        saveCachedDailyQuestSet(set);
-        saveUsedDailyPuzzleHistory([
-          ...historyIds,
-          ...set.quests.map((q) => q.puzzle.id),
+    const loadTodayQuests = async () => {
+      // 1. Check Supabase shared daily quest set for `todayStr` first
+      const remoteSet = await fetchDailyQuestSetFromDb(todayStr);
+      if (cancelled) return;
+
+      if (remoteSet && remoteSet.date === todayStr) {
+        setDailyQuestSet(remoteSet);
+        saveCachedDailyQuestSet(remoteSet);
+        return;
+      }
+
+      // 2. Fallback to local cache if same date
+      const cached = loadCachedDailyQuestSet(todayStr);
+      if (cached && cached.date === todayStr) {
+        setDailyQuestSet(cached);
+        void saveDailyQuestSetToDb(cached);
+        return;
+      }
+
+      // 3. Brand-new day: generate 5 fresh quests avoiding past days' puzzles and save to Supabase
+      setLoadingDailyQuests(true);
+      try {
+        const [remoteHistory, localHistory] = await Promise.all([
+          fetchRecentDailyPuzzleIdsFromDb(45),
+          Promise.resolve(loadUsedDailyPuzzleHistory()),
         ]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingDailyQuests(false);
-      });
+        const combinedHistory = Array.from(new Set([...remoteHistory, ...localHistory]));
+        const freshSet = await fetchDailyQuestsForDate(todayStr, combinedHistory, stepsPuzzles);
+        if (cancelled) return;
 
+        setDailyQuestSet(freshSet);
+        saveCachedDailyQuestSet(freshSet);
+        saveUsedDailyPuzzleHistory([
+          ...combinedHistory,
+          ...freshSet.quests.map((q) => q.puzzle.id),
+        ]);
+        await saveDailyQuestSetToDb(freshSet);
+      } finally {
+        if (!cancelled) setLoadingDailyQuests(false);
+      }
+    };
+
+    void loadTodayQuests();
     return () => {
       cancelled = true;
     };
-  }, [todayStr, dailyQuestSet, stepsPuzzles]);
+  }, [todayStr, stepsPuzzles]);
 
   // Seed initial Free Practice Lichess puzzles for default topic (fork) if none exist
   useEffect(() => {
@@ -189,6 +269,7 @@ export const App: React.FC = () => {
     setCurrentAccountId(studentAcc.id);
     saveCurrentAccountId(studentAcc.id);
     setActiveTab('home');
+    void syncAllFromSupabase(false);
   };
 
   const handleLoginAccount = (loggedAccount: RegisteredAccount) => {
@@ -197,13 +278,17 @@ export const App: React.FC = () => {
       role: 'student',
       profile: normalizeStoredProfile(loggedAccount.profile, loggedAccount.platformUsername),
     };
-    const nextAccounts = accounts.map((a) => (a.id === refreshed.id ? refreshed : a));
+    const existsInList = accounts.some((a) => a.id === refreshed.id);
+    const nextAccounts = existsInList
+      ? accounts.map((a) => (a.id === refreshed.id ? refreshed : a))
+      : [refreshed, ...accounts];
     setAccounts(nextAccounts);
     saveAccounts(nextAccounts);
     setCoachSessionAccount(null);
     setCurrentAccountId(refreshed.id);
     saveCurrentAccountId(refreshed.id);
     setActiveTab('home');
+    void syncAllFromSupabase(false);
   };
 
   const handleCoachLogin = (coachAcc: RegisteredAccount) => {
@@ -211,6 +296,7 @@ export const App: React.FC = () => {
     setCurrentAccountId(COACH_ACCOUNT_ID);
     saveCurrentAccountId(COACH_ACCOUNT_ID);
     setActiveTab('coach');
+    void syncAllFromSupabase(false);
   };
 
   const handleLogout = () => {
@@ -220,31 +306,51 @@ export const App: React.FC = () => {
     setActiveTab('home');
   };
 
-  const updateCurrentAccount = (updater: (acc: RegisteredAccount) => RegisteredAccount) => {
+  const updateCurrentAccountAndSync = (
+    updater: (acc: RegisteredAccount) => RegisteredAccount
+  ) => {
     if (!currentAccountId) return;
     if (currentAccountId === COACH_ACCOUNT_ID) {
       setCoachSessionAccount((prev) => updater(prev || buildCoachSessionAccount()));
       return;
     }
+
     setAccounts((prev) => {
-      const next = prev.map((acc) => (acc.id === currentAccountId ? updater(acc) : acc));
+      let updatedTarget: RegisteredAccount | null = null;
+      const next = prev.map((acc) => {
+        if (acc.id !== currentAccountId) return acc;
+        updatedTarget = updater(acc);
+        return updatedTarget;
+      });
       saveAccounts(next);
+      if (updatedTarget) {
+        void upsertAccountInDb(updatedTarget);
+      }
       return next;
     });
   };
 
   const updateProfileState = (nextProfile: KidProfile) => {
-    updateCurrentAccount((acc) => ({
-      ...acc,
-      profile: {
-        ...nextProfile,
-        lastActiveDate: getTodayStr(),
-      },
-    }));
+    const today = getTodayStr();
+    updateCurrentAccountAndSync((acc) => {
+      const streak = computeUpdatedStreak(
+        nextProfile.streakDays,
+        acc.profile.lastActiveDate,
+        today
+      );
+      return {
+        ...acc,
+        profile: {
+          ...nextProfile,
+          streakDays: streak.streakDays,
+          lastActiveDate: streak.lastActiveDate,
+        },
+      };
+    });
   };
 
   const handleSyncAccountInfo = (updatedAccount: RegisteredAccount) => {
-    updateCurrentAccount(() => updatedAccount);
+    updateCurrentAccountAndSync(() => updatedAccount);
   };
 
   const handleAddFreePuzzles = (incoming: Puzzle[]) => {
@@ -258,12 +364,29 @@ export const App: React.FC = () => {
 
   /**
    * ONLY Daily Quests award Stars for the Ranked Leaderboard!
-   * Strictly capped at 5 quests per calendar date — never allows solving > 5/day.
+   * Strictly capped at 5 quests per calendar date — persists Stars, Streak, and Solve History to Supabase.
    */
   const handleCompleteDailyQuest = (quest: DailyQuestItem, set: DailyQuestSet) => {
-    updateCurrentAccount((acc) => {
+    if (!currentAccount || currentAccount.id === COACH_ACCOUNT_ID) return;
+    const dateKey = set.date;
+    const alreadyDone = currentAccount.profile.dailyCompletedByDate[dateKey] || [];
+    if (alreadyDone.length >= 5 || alreadyDone.includes(quest.questId)) {
+      return;
+    }
+
+    const nextDone = [...alreadyDone, quest.questId].slice(0, 5);
+    let earnedStars = quest.starsReward;
+    const allFiveCompleted =
+      nextDone.length >= 5 &&
+      set.quests.slice(0, 5).every((q) => nextDone.includes(q.questId));
+    const bonusAlreadyClaimed = currentAccount.profile.dailyBonusDates.includes(dateKey);
+
+    if (allFiveCompleted && !bonusAlreadyClaimed) {
+      earnedStars += set.allCompletedBonusStars;
+    }
+
+    updateCurrentAccountAndSync((acc) => {
       const prev = acc.profile;
-      const dateKey = set.date;
       const doneToday = prev.dailyCompletedByDate[dateKey] || [];
       if (doneToday.length >= 5 || doneToday.includes(quest.questId)) {
         return acc;
@@ -271,59 +394,94 @@ export const App: React.FC = () => {
 
       const nextDoneToday = [...doneToday, quest.questId].slice(0, 5);
       let addedStars = quest.starsReward;
-
-      const allQuestsCompleted =
+      const fullDone =
         nextDoneToday.length >= 5 &&
         set.quests.slice(0, 5).every((q) => nextDoneToday.includes(q.questId));
-      const alreadyClaimedBonus = prev.dailyBonusDates.includes(dateKey);
-      let nextBonusDates = prev.dailyBonusDates;
+      const claimed = prev.dailyBonusDates.includes(dateKey);
+      const nextBonusDates =
+        fullDone && !claimed ? [...prev.dailyBonusDates, dateKey] : prev.dailyBonusDates;
 
-      if (allQuestsCompleted && !alreadyClaimedBonus) {
+      if (fullDone && !claimed) {
         addedStars += set.allCompletedBonusStars;
-        nextBonusDates = [...prev.dailyBonusDates, dateKey];
       }
+
+      const streak = computeUpdatedStreak(prev.streakDays, prev.lastActiveDate, dateKey);
 
       return {
         ...acc,
         profile: {
           ...prev,
           totalStars: prev.totalStars + addedStars,
+          streakDays: streak.streakDays,
+          lastActiveDate: streak.lastActiveDate,
           dailyCompletedByDate: {
             ...prev.dailyCompletedByDate,
             [dateKey]: nextDoneToday,
           },
           dailyBonusDates: nextBonusDates,
-          lastActiveDate: getTodayStr(),
         },
       };
+    });
+
+    void recordSolveHistoryInDb({
+      accountId: currentAccount.id,
+      puzzleId: quest.puzzle.id,
+      puzzleTitle: `${quest.slotLabel}: ${quest.themeLabel}`,
+      mode: 'daily',
+      topic: quest.themeLabel,
+      starsEarned: earnedStars,
     });
   };
 
   /**
-   * Free Theme Practice does NOT award stars.
+   * Free Theme Practice (0 Stars) — records progress & history to Supabase.
    */
   const handleSolveFreePractice = (puzzle: Puzzle) => {
-    updateCurrentAccount((acc) => {
+    if (!currentAccount) return;
+    const today = getTodayStr();
+    const isFirstSolve = !currentAccount.profile.solvedPuzzleIds.includes(puzzle.id);
+
+    updateCurrentAccountAndSync((acc) => {
       const prev = acc.profile;
-      if (prev.solvedPuzzleIds.includes(puzzle.id)) return acc;
+      const streak = computeUpdatedStreak(prev.streakDays, prev.lastActiveDate, today);
+      const nextSolved = prev.solvedPuzzleIds.includes(puzzle.id)
+        ? prev.solvedPuzzleIds
+        : [...prev.solvedPuzzleIds, puzzle.id];
       return {
         ...acc,
         profile: {
           ...prev,
-          solvedPuzzleIds: [...prev.solvedPuzzleIds, puzzle.id],
-          lastActiveDate: getTodayStr(),
+          solvedPuzzleIds: nextSolved,
+          streakDays: streak.streakDays,
+          lastActiveDate: streak.lastActiveDate,
         },
       };
     });
+
+    if (isFirstSolve && currentAccount.id !== COACH_ACCOUNT_ID) {
+      void recordSolveHistoryInDb({
+        accountId: currentAccount.id,
+        puzzleId: puzzle.id,
+        puzzleTitle: puzzle.title,
+        mode: 'practice',
+        topic: puzzle.topicAngle || 'Luyện tập tự chọn',
+        starsEarned: 0,
+      });
+    }
   };
 
   /**
-   * Homework completion tracking (0 Ranked Stars).
+   * Homework completion tracking (0 Ranked Stars) — synced to Supabase.
    */
   const handleSolveHomeworkPuzzle = (assignmentId: string, puzzle: Puzzle) => {
+    if (!currentAccount) return;
     const hw = homeworks.find((h) => h.id === assignmentId);
-    updateCurrentAccount((acc) => {
+    const today = getTodayStr();
+    const isFirstSolve = !currentAccount.profile.completedHomeworkPuzzleIds.includes(puzzle.id);
+
+    updateCurrentAccountAndSync((acc) => {
       const prev = acc.profile;
+      const streak = computeUpdatedStreak(prev.streakDays, prev.lastActiveDate, today);
       const nextPzIds = prev.completedHomeworkPuzzleIds.includes(puzzle.id)
         ? prev.completedHomeworkPuzzleIds
         : [...prev.completedHomeworkPuzzleIds, puzzle.id];
@@ -341,33 +499,65 @@ export const App: React.FC = () => {
           ...prev,
           completedHomeworkPuzzleIds: nextPzIds,
           completedHomeworkIds: nextHwIds,
-          lastActiveDate: getTodayStr(),
+          streakDays: streak.streakDays,
+          lastActiveDate: streak.lastActiveDate,
         },
       };
     });
+
+    if (isFirstSolve && currentAccount.id !== COACH_ACCOUNT_ID) {
+      void recordSolveHistoryInDb({
+        accountId: currentAccount.id,
+        puzzleId: puzzle.id,
+        puzzleTitle: `${hw?.title || 'Bài về nhà'} — ${puzzle.title}`,
+        mode: 'homework',
+        topic: hw?.title || 'Bài tập về nhà',
+        starsEarned: 0,
+      });
+    }
   };
 
   const handleMarkHomeworkDone = (assignmentId: string) => {
-    updateCurrentAccount((acc) => {
+    if (!currentAccount) return;
+    const hw = homeworks.find((h) => h.id === assignmentId);
+    const today = getTodayStr();
+    const isFirstMark = !currentAccount.profile.completedHomeworkIds.includes(assignmentId);
+
+    updateCurrentAccountAndSync((acc) => {
       const prev = acc.profile;
       if (prev.completedHomeworkIds.includes(assignmentId)) return acc;
+      const streak = computeUpdatedStreak(prev.streakDays, prev.lastActiveDate, today);
       return {
         ...acc,
         profile: {
           ...prev,
           completedHomeworkIds: [...prev.completedHomeworkIds, assignmentId],
-          lastActiveDate: getTodayStr(),
+          streakDays: streak.streakDays,
+          lastActiveDate: streak.lastActiveDate,
         },
       };
     });
+
+    if (isFirstMark && currentAccount.id !== COACH_ACCOUNT_ID) {
+      void recordSolveHistoryInDb({
+        accountId: currentAccount.id,
+        puzzleId: assignmentId,
+        puzzleTitle: `Hoàn thành đợt bài: ${hw?.title || 'Bài tập về nhà'}`,
+        mode: 'homework',
+        topic: hw?.title || 'Bài tập về nhà',
+        starsEarned: 0,
+      });
+    }
   };
 
   /**
-   * Playing vs Coach Viet does NOT award stars.
+   * Playing vs Coach Viet (0 Ranked Stars) — stats synced to Supabase.
    */
   const handleRecordBearGame = (level: BearLevel, won: boolean) => {
-    updateCurrentAccount((acc) => {
+    const today = getTodayStr();
+    updateCurrentAccountAndSync((acc) => {
       const prev = acc.profile;
+      const streak = computeUpdatedStreak(prev.streakDays, prev.lastActiveDate, today);
       const stats = { ...prev.bearStats };
       if (level === 'cub') {
         stats.cubGames += 1;
@@ -385,15 +575,17 @@ export const App: React.FC = () => {
         profile: {
           ...prev,
           bearStats: stats,
-          lastActiveDate: getTodayStr(),
+          streakDays: streak.streakDays,
+          lastActiveDate: streak.lastActiveDate,
         },
       };
     });
   };
 
-  // Coach Management Actions
-  const handleDeleteStudentAccount = (accountId: string) => {
+  // Coach Management Actions (Synced Directly to Supabase)
+  const handleDeleteStudentAccount = async (accountId: string) => {
     if (accountId === COACH_ACCOUNT_ID) return;
+    await deleteAccountFromDb(accountId);
     setAccounts((prev) => {
       const next = prev.filter((a) => a.id !== accountId);
       saveAccounts(next);
@@ -401,14 +593,41 @@ export const App: React.FC = () => {
     });
   };
 
-  const handleSaveTournaments = (next: TournamentInfo[]) => {
-    setTournaments(next);
-    saveTournaments(next);
+  const handleUpsertTournament = async (item: TournamentInfo) => {
+    await upsertTournamentInDb(item);
+    setTournaments((prev) => {
+      const exists = prev.some((t) => t.id === item.id);
+      const next = exists ? prev.map((t) => (t.id === item.id ? item : t)) : [item, ...prev];
+      saveTournaments(next);
+      return next;
+    });
   };
 
-  const handleSaveHomeworks = (next: HomeworkAssignment[]) => {
-    setHomeworks(next);
-    saveHomeworks(next);
+  const handleDeleteTournament = async (id: string) => {
+    await deleteTournamentFromDb(id);
+    setTournaments((prev) => {
+      const next = prev.filter((t) => t.id !== id);
+      saveTournaments(next);
+      return next;
+    });
+  };
+
+  const handlePublishHomework = async (hw: HomeworkAssignment) => {
+    await insertHomeworkInDb(hw);
+    setHomeworks((prev) => {
+      const next = [hw, ...prev.filter((h) => h.id !== hw.id)];
+      saveHomeworks(next);
+      return next;
+    });
+  };
+
+  const handleDeleteHomework = async (hw: HomeworkAssignment) => {
+    await deleteHomeworkFromDb(hw);
+    setHomeworks((prev) => {
+      const next = prev.filter((h) => h.id !== hw.id);
+      saveHomeworks(next);
+      return next;
+    });
   };
 
   const handleResetProgress = () => {
@@ -520,8 +739,10 @@ export const App: React.FC = () => {
             homeworks={homeworks}
             todayStr={todayStr}
             onDeleteAccount={handleDeleteStudentAccount}
-            onSaveTournaments={handleSaveTournaments}
-            onSaveHomeworks={handleSaveHomeworks}
+            onUpsertTournament={handleUpsertTournament}
+            onDeleteTournament={handleDeleteTournament}
+            onPublishHomework={handlePublishHomework}
+            onDeleteHomework={handleDeleteHomework}
           />
         )}
 
@@ -540,8 +761,8 @@ export const App: React.FC = () => {
 
       <footer className="border-t border-stone-200 bg-white py-5 px-4 text-center text-xs text-stone-500">
         <p>
-          <span className="font-bold text-stone-900">Cờ Vua HLV Phùng Đức Việt</span> • Kho bài tập từ{' '}
-          <span className="text-stone-800 font-semibold">Lichess.org & Giáo trình Steps</span> • Tài khoản:{' '}
+          <span className="font-bold text-stone-900">Cờ Vua HLV Phùng Đức Việt</span> • CSDL{' '}
+          <span className="text-stone-800 font-semibold">Supabase</span> • Tài khoản:{' '}
           <span className="text-wood-700 font-semibold">
             {isCoach
               ? 'Vai trò HLV (Quản trị viên)'

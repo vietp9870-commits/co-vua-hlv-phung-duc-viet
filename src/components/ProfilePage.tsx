@@ -1,19 +1,23 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Award,
   Check,
+  Clock,
   ExternalLink,
   Flame,
+  History,
+  Loader2,
   LogOut,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
   Star,
 } from 'lucide-react';
-import { KidProfile, RegisteredAccount } from '../types';
+import { KidProfile, RegisteredAccount, SolveHistoryEntry } from '../types';
 import { verifyChessPlatformAccount } from '../utils/chessPlatformAuth';
 import { soundEngine } from '../utils/sound';
 import { sanitizeDisplayName } from '../utils/storage';
+import { fetchSolveHistoryForAccount } from '../utils/supabaseDb';
 
 interface ProfilePageProps {
   account: RegisteredAccount;
@@ -23,6 +27,27 @@ interface ProfilePageProps {
   onSyncAccountInfo: (updatedAccount: RegisteredAccount) => void;
   onResetProgress: () => void;
   onLogout: () => void;
+}
+
+const MODE_LABELS: Record<string, string> = {
+  daily: 'Nhiệm vụ ngày',
+  practice: 'Luyện tập tự chọn',
+  homework: 'Bài tập về nhà',
+};
+
+function formatDateTimeVi(isoStr: string): string {
+  try {
+    const dt = new Date(isoStr);
+    return dt.toLocaleString('vi-VN', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return isoStr;
+  }
 }
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({
@@ -38,6 +63,24 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const [savedToast, setSavedToast] = useState(false);
   const [syncingElo, setSyncingElo] = useState(false);
   const [syncToast, setSyncToast] = useState('');
+
+  const [history, setHistory] = useState<SolveHistoryEntry[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingHistory(true);
+    fetchSolveHistoryForAccount(account.id, 50)
+      .then((rows) => {
+        if (!cancelled) setHistory(rows);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingHistory(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [account.id, profile.totalStars, profile.solvedPuzzleIds.length]);
 
   const handleSaveBasicInfo = (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,7 +109,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         profileUrl: res.info.profileUrl,
       });
       soundEngine.playMove(profile.soundEnabled);
-      setSyncToast('Đã cập nhật hệ số Elo mới nhất.');
+      setSyncToast('Đã đồng bộ hệ số Elo mới nhất lên CSDL.');
       setTimeout(() => setSyncToast(''), 2500);
     } else {
       setSyncToast('Chưa kết nối được máy chủ để đồng bộ Elo.');
@@ -82,7 +125,10 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     (sum, list) => sum + list.length,
     0
   );
-  const completedTodayCount = (profile.dailyCompletedByDate[todayStr] || []).length;
+  const completedTodayCount = Math.min(
+    5,
+    (profile.dailyCompletedByDate[todayStr] || []).length
+  );
 
   return (
     <div className="space-y-6 pb-10">
@@ -98,7 +144,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-wood-500/25 border border-wood-400/30 text-wood-200 text-xs font-medium mb-1">
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>
-                  Liên kết {account.platform === 'lichess' ? 'Lichess.org' : 'Chess.com'}
+                  Liên kết {account.platform === 'lichess' ? 'Lichess.org' : 'Chess.com'} • Đã lưu trên Supabase
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
@@ -208,7 +254,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         </div>
       </section>
 
-      {/* STATS ACROSS THE 3 CORE SECTIONS */}
+      {/* STATS ACROSS SECTIONS */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <section className="card-clean p-6 space-y-4">
           <h2 className="text-base font-bold text-stone-900">
@@ -283,6 +329,80 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           </div>
         </section>
       </div>
+
+      {/* SOLVE HISTORY FROM SUPABASE (`public.solve_history`) */}
+      <section className="card-clean p-6 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <History className="w-5 h-5 text-wood-700" />
+            <div>
+              <h2 className="text-base sm:text-lg font-bold text-stone-900">
+                Lịch Sử Làm Bài ({history.length})
+              </h2>
+              <p className="text-xs text-stone-500">
+                Lưu trực tuyến trên CSDL Supabase mỗi khi bạn giải đúng thế cờ
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {loadingHistory ? (
+          <div className="py-10 text-center text-xs text-stone-500 flex items-center justify-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin text-wood-600" />
+            <span>Đang tải lịch sử làm bài...</span>
+          </div>
+        ) : history.length === 0 ? (
+          <div className="py-10 px-4 text-center rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-500">
+            Chưa có lịch sử làm bài nào được ghi nhận. Hãy giải bài trong Nhiệm vụ hàng ngày hoặc Luyện tập tự chọn!
+          </div>
+        ) : (
+          <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
+            {history.map((item) => (
+              <div
+                key={item.id}
+                className="p-3.5 rounded-xl border border-stone-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              >
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                        item.mode === 'daily'
+                          ? 'bg-stone-900 text-white'
+                          : item.mode === 'homework'
+                          ? 'bg-wood-600 text-white'
+                          : 'bg-wood-100 text-wood-800'
+                      }`}
+                    >
+                      {MODE_LABELS[item.mode] || item.mode}
+                    </span>
+                    {item.topic && (
+                      <span className="text-xs font-semibold text-wood-700">
+                        {item.topic}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-sm font-bold text-stone-900 truncate">
+                    {item.puzzleTitle}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3 self-start sm:self-center shrink-0">
+                  {item.starsEarned > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-wood-50 border border-wood-200 text-xs font-bold text-stone-900">
+                      <Star className="w-3.5 h-3.5 fill-wood-500 text-wood-500" />
+                      <span>+{item.starsEarned} Sao</span>
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1 text-xs text-stone-500">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>{formatDateTimeVi(item.solvedAt)}</span>
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 };

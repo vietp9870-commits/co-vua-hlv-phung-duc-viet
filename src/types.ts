@@ -102,6 +102,21 @@ export interface HomeworkAttachmentMeta {
   fileId: string;
   fileName: string;
   fileSize: number;
+  pdfUrl?: string;
+  pdfPath?: string;
+}
+
+export type SolveMode = 'daily' | 'practice' | 'homework';
+
+export interface SolveHistoryEntry {
+  id: number;
+  accountId: string;
+  puzzleId: string;
+  puzzleTitle: string;
+  mode: SolveMode;
+  topic: string;
+  starsEarned: number;
+  solvedAt: string;
 }
 
 export interface HomeworkAssignment {

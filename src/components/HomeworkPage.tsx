@@ -76,13 +76,23 @@ export const HomeworkPage: React.FC<HomeworkPageProps> = ({
     [homeworks, selectedHwId]
   );
 
-  // PDF Blob URL loading when an assignment with PDF is opened
+  // PDF URL loading (prefers cloud Supabase Storage public URL, falls back to local IndexedDB blob)
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   useEffect(() => {
     let activeUrl: string | null = null;
     let cancelled = false;
 
-    if (!selectedHw?.pdfAttachment?.fileId) {
+    if (!selectedHw?.pdfAttachment) {
+      setPdfUrl(null);
+      return;
+    }
+
+    if (selectedHw.pdfAttachment.pdfUrl) {
+      setPdfUrl(selectedHw.pdfAttachment.pdfUrl);
+      return;
+    }
+
+    if (!selectedHw.pdfAttachment.fileId) {
       setPdfUrl(null);
       return;
     }
