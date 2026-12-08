@@ -14,7 +14,6 @@ import {
   Star,
   Trophy,
 } from 'lucide-react';
-import { LEADERBOARD_COMPETITORS } from '../data/mockData';
 import {
   DailyQuestItem,
   DailyQuestSet,
@@ -345,7 +344,7 @@ export const DailyQuestsPage: React.FC<DailyQuestsPageProps> = ({
     }
   };
 
-  // Build Ranked Leaderboard combining registered student accounts + club competitors
+  // Build Ranked Leaderboard strictly from real registered student accounts
   const leaderboard = useMemo(() => {
     const realEntries = allAccounts
       .filter((acc) => acc.role !== 'coach')
@@ -357,12 +356,8 @@ export const DailyQuestsPage: React.FC<DailyQuestsPageProps> = ({
         isCurrent: acc.id === currentAccount.id,
       }));
 
-    const merged = [
-      ...realEntries,
-      ...LEADERBOARD_COMPETITORS.map((c) => ({ ...c, isCurrent: false })),
-    ];
-    merged.sort((a, b) => b.stars - a.stars);
-    return merged.slice(0, 8);
+    realEntries.sort((a, b) => b.stars - a.stars);
+    return realEntries.slice(0, 10);
   }, [allAccounts, currentAccount.id]);
 
   const totalPossibleDailyStars =
@@ -537,8 +532,13 @@ export const DailyQuestsPage: React.FC<DailyQuestsPageProps> = ({
                 <span className="text-[11px] font-semibold text-stone-500">Theo tổng Sao</span>
               </div>
 
-              <div className="space-y-2">
-                {leaderboard.map((entry, idx) => (
+              {leaderboard.length === 0 ? (
+                <div className="p-5 text-center rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-500">
+                  Chưa có học viên nào trên Bảng Xếp Hạng.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {leaderboard.map((entry, idx) => (
                   <div
                     key={entry.id}
                     className={`flex items-center justify-between p-2.5 rounded-xl border ${
@@ -569,13 +569,14 @@ export const DailyQuestsPage: React.FC<DailyQuestsPageProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-wood-50 border border-wood-200 text-xs font-bold text-stone-900 shrink-0">
-                      <Star className="w-3.5 h-3.5 fill-wood-500 text-wood-500" />
-                      <span>{entry.stars}</span>
+                      <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-wood-50 border border-wood-200 text-xs font-bold text-stone-900 shrink-0">
+                        <Star className="w-3.5 h-3.5 fill-wood-500 text-wood-500" />
+                        <span>{entry.stars}</span>
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           </aside>
 

@@ -11,7 +11,6 @@ import {
   Star,
   Trophy,
 } from 'lucide-react';
-import { LEADERBOARD_COMPETITORS } from '../data/mockData';
 import {
   DailyQuestSet,
   HomeworkAssignment,
@@ -58,12 +57,8 @@ export const HomePage: React.FC<HomePageProps> = ({
         isCurrent: acc.id === currentAccount.id,
       }));
 
-    const merged = [
-      ...realEntries,
-      ...LEADERBOARD_COMPETITORS.map((c) => ({ ...c, isCurrent: false })),
-    ];
-    merged.sort((a, b) => b.stars - a.stars);
-    return merged.slice(0, 6);
+    realEntries.sort((a, b) => b.stars - a.stars);
+    return realEntries.slice(0, 10);
   }, [allAccounts, currentAccount.id]);
 
   return (
@@ -428,8 +423,13 @@ export const HomePage: React.FC<HomePageProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {leaderboard.map((entry, idx) => (
+        {leaderboard.length === 0 ? (
+          <div className="p-6 text-center rounded-xl bg-stone-50 border border-stone-200 text-xs sm:text-sm text-stone-500">
+            Chưa có học viên nào trên Bảng Xếp Hạng.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {leaderboard.map((entry, idx) => (
             <div
               key={entry.id}
               className={`flex items-center justify-between p-3.5 rounded-xl border ${
@@ -464,9 +464,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                 <Star className="w-3.5 h-3.5 fill-wood-500 text-wood-500" />
                 <span>{entry.stars} Sao</span>
               </div>
-            </div>
-          ))}
-        </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

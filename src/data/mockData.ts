@@ -57,11 +57,3 @@ export const FALLBACK_PUZZLES: Puzzle[] = [
     lichessThemes: ['mateIn2', 'endgame'],
   },
 ];
-
-export const LEADERBOARD_COMPETITORS = [
-  { id: 'lb-1', name: 'Minh Khôi', handle: 'Lichess • @minhkhoi_vn', stars: 45 },
-  { id: 'lb-2', name: 'Bảo Ngọc', handle: 'Chess.com • @baongoc_chess', stars: 38 },
-  { id: 'lb-3', name: 'Gia Huy', handle: 'Lichess • @giahuy_rapid', stars: 30 },
-  { id: 'lb-4', name: 'Hoàng Nam', handle: 'Chess.com • @hoangnam_kt', stars: 22 },
-  { id: 'lb-5', name: 'Tuệ Nhi', handle: 'Lichess • @tuenhi_club', stars: 15 },
-];
