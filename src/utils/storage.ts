@@ -1,4 +1,5 @@
 import {
+  ChatMessage,
   DailyQuestSet,
   HomeworkAssignment,
   KidProfile,
@@ -20,6 +21,8 @@ const STORAGE_KEYS = {
   COACH_PASS_HASH: 'chessclub_fungdvie_coach_pass_v1',
   TOURNAMENTS: 'chessclub_fungdvie_tournaments_v1',
   HOMEWORKS: 'chessclub_fungdvie_homeworks_v1',
+  CHAT_MESSAGES: 'chessclub_fungdvie_chat_messages_v1',
+  CHAT_LAST_READ: 'chessclub_fungdvie_chat_last_read_v1',
 };
 
 export function getTodayStr(): string {
@@ -318,4 +321,45 @@ export function loadHomeworks(): HomeworkAssignment[] {
 
 export function saveHomeworks(list: HomeworkAssignment[]) {
   localStorage.setItem(STORAGE_KEYS.HOMEWORKS, JSON.stringify(list));
+}
+
+export function loadCachedChatMessages(): ChatMessage[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.CHAT_MESSAGES);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCachedChatMessages(list: ChatMessage[]) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.CHAT_MESSAGES, JSON.stringify(list.slice(-120)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadLastReadChatId(accountId: string): number {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.CHAT_LAST_READ);
+    if (!raw) return 0;
+    const map = JSON.parse(raw) as Record<string, number>;
+    return Number(map?.[accountId] || 0);
+  } catch {
+    return 0;
+  }
+}
+
+export function saveLastReadChatId(accountId: string, lastId: number) {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.CHAT_LAST_READ);
+    const map: Record<string, number> = raw ? JSON.parse(raw) : {};
+    map[accountId] = Math.max(Number(map[accountId] || 0), lastId);
+    localStorage.setItem(STORAGE_KEYS.CHAT_LAST_READ, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors
+  }
 }

@@ -1,4 +1,4 @@
-# ♟️ Chess Kid by Coach Fungdvie
+# ♞ Chess with Coach Viet
 
 Ứng dụng web học và luyện tập cờ vua tương tác vui nhộn dành riêng cho trẻ em từ **4–8 tuổi** và **Phụ huynh / Huấn luyện viên**, xây dựng bằng **React + TypeScript + Tailwind CSS + chess.js + react-chessboard**.
 

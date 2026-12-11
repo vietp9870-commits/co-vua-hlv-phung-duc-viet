@@ -4,6 +4,7 @@ export type TabId =
   | 'homework'
   | 'bear'
   | 'practice'
+  | 'chat'
   | 'coach'
   | 'profile';
 
@@ -117,6 +118,17 @@ export interface SolveHistoryEntry {
   topic: string;
   starsEarned: number;
   solvedAt: string;
+}
+
+export interface ChatMessage {
+  id: number;
+  senderId: string;
+  senderName: string;
+  senderRole: UserRole;
+  senderPlatform: ChessPlatform;
+  senderUsername: string;
+  content: string;
+  createdAt: string;
 }
 
 export interface HomeworkAssignment {

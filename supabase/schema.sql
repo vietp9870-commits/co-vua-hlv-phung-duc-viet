@@ -101,6 +101,26 @@ create table if not exists public.coach_settings (
   updated_at timestamptz not null default now()
 );
 
+-- 7. CHAT MESSAGES (Phòng chat giao lưu giữa các thành viên & HLV theo thời gian thực)
+create table if not exists public.chat_messages (
+  id bigint generated always as identity primary key,
+  sender_id text not null,
+  sender_name text not null,
+  sender_role text not null default 'student',
+  sender_platform text not null default 'lichess',
+  sender_username text not null default '',
+  content text not null check (char_length(btrim(content)) between 1 and 500),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_chat_messages_created_at
+  on public.chat_messages (created_at desc);
+
+create index if not exists idx_chat_messages_sender_id
+  on public.chat_messages (sender_id);
+
+grant select, insert, delete on public.chat_messages to anon, authenticated;
+
 -- ============================================================================
 -- ROW LEVEL SECURITY & POLICIES
 -- ============================================================================
@@ -110,6 +130,7 @@ alter table public.daily_quest_sets enable row level security;
 alter table public.tournaments enable row level security;
 alter table public.homeworks enable row level security;
 alter table public.coach_settings enable row level security;
+alter table public.chat_messages enable row level security;
 
 drop policy if exists "accounts_all_access" on public.accounts;
 create policy "accounts_all_access" on public.accounts
@@ -133,6 +154,10 @@ create policy "homeworks_all_access" on public.homeworks
 
 drop policy if exists "coach_settings_all_access" on public.coach_settings;
 create policy "coach_settings_all_access" on public.coach_settings
+  for all to anon, authenticated using (true) with check (true);
+
+drop policy if exists "chat_messages_all_access" on public.chat_messages;
+create policy "chat_messages_all_access" on public.chat_messages
   for all to anon, authenticated using (true) with check (true);
 
 -- ============================================================================

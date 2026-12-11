@@ -6,6 +6,7 @@ import {
   Flame,
   Home,
   LogOut,
+  MessageSquare,
   Puzzle,
   ShieldCheck,
   Star,
@@ -20,6 +21,7 @@ interface NavbarProps {
   account: RegisteredAccount;
   profile: KidProfile;
   homeworkCount?: number;
+  chatUnreadCount?: number;
   onToggleSound: () => void;
   onLogout: () => void;
 }
@@ -30,6 +32,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   account,
   profile,
   homeworkCount = 0,
+  chatUnreadCount = 0,
   onToggleSound,
   onLogout,
 }) => {
@@ -52,28 +55,36 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
     { id: 'bear', label: 'Chơi với Thầy Việt', icon: Cpu },
     { id: 'practice', label: 'Luyện tập tự chọn', icon: Puzzle },
+    {
+      id: 'chat',
+      label: 'Phòng Chat',
+      icon: MessageSquare,
+      badge: chatUnreadCount > 0 ? chatUnreadCount : undefined,
+    },
     ...(isCoach
       ? [{ id: 'coach' as TabId, label: 'Quản trị HLV', icon: ShieldCheck }]
       : []),
   ];
 
   return (
-    <header className="sticky top-0 z-40 bg-white border-b border-stone-200">
+    <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-stone-200/90 shadow-sm">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
         {/* Brand */}
         <button
           onClick={() => onSelectTab('home')}
           className="flex items-center gap-2.5 text-left focus:outline-none"
         >
-          <div className="w-10 h-10 rounded-xl bg-stone-900 text-white flex items-center justify-center text-xl">
-            ♔
-          </div>
+          <img
+            src="/knight-logo.png"
+            alt="Chess with Coach Viet"
+            className="w-10 h-10 rounded-xl object-cover border border-stone-800 bg-stone-900 shrink-0"
+          />
           <div>
             <span className="text-base sm:text-lg font-bold tracking-tight text-stone-900 block leading-tight">
-              Cờ Vua HLV Phùng Đức Việt
+              Chess with Coach Viet
             </span>
             <span className="text-xs font-medium text-wood-600 block">
-              Coach Fungdvie
+              HLV Phùng Đức Việt
             </span>
           </div>
         </button>
@@ -87,7 +98,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 key={item.id}
                 onClick={() => onSelectTab(item.id)}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-semibold text-xs transition-colors ${
+                className={`flex items-center gap-1.5 px-2.5 py-2 rounded-lg font-semibold text-xs transition-colors ${
                   isActive
                     ? item.id === 'coach'
                       ? 'bg-wood-600 text-white'
@@ -126,7 +137,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
 
               <div
-                title="Điểm Sao xếp hạng (tích lũy từ Nhiệm vụ hàng ngày)"
+                title="Điểm Sao xếp hạng (tích lũy từ Nhiệm vụ hàng ngày & Luyện tập tự chọn)"
                 className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-wood-50 border border-wood-200 text-stone-800 font-semibold text-xs sm:text-sm"
               >
                 <Star className="w-4 h-4 fill-wood-500 text-wood-500" />
@@ -189,7 +200,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       </div>
 
       {/* Mobile / Tablet Nav */}
-      <nav className="xl:hidden border-t border-stone-200 bg-white px-2 py-1.5 overflow-x-auto">
+      <nav className="xl:hidden border-t border-stone-200/80 bg-white/80 px-2 py-1.5 overflow-x-auto">
         <div className="flex items-center justify-between gap-1 min-w-max mx-auto max-w-2xl">
           {navItems.map((item) => {
             const Icon = item.icon;

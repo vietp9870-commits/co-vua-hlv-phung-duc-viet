@@ -624,7 +624,7 @@ export const DailyQuestsPage: React.FC<DailyQuestsPageProps> = ({
                       onClick={() => onNavigateTab('practice')}
                       className="btn-white px-5 py-2.5 text-sm"
                     >
-                      Luyện tập tự chọn (0 Sao)
+                      Luyện tập tự chọn (+1 Sao/bài)
                     </button>
                   </div>
                 )}

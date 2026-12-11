@@ -4,10 +4,14 @@ import { Chessboard } from 'react-chessboard';
 import {
   ArrowLeft,
   ArrowRight,
+  CheckCircle2,
   FileText,
   Lightbulb,
+  ListChecks,
   Loader2,
+  Plus,
   RotateCcw,
+  Star,
 } from 'lucide-react';
 import { KidProfile, PracticeTopicId, Puzzle } from '../types';
 import {
@@ -119,6 +123,8 @@ export const PracticePage: React.FC<PracticePageProps> = ({
   // null = Topic Selection Page; non-null = Puzzle Solving Page
   const [selectedTopic, setSelectedTopic] = useState<PracticeTopicId | null>(null);
   const [fetchingNext, setFetchingNext] = useState(false);
+  const [puzzleFilter, setPuzzleFilter] = useState<'all' | 'unsolved' | 'solved'>('all');
+  const puzzleListRef = useRef<HTMLDivElement | null>(null);
 
   const currentTopicConfig = useMemo(
     () =>
@@ -174,6 +180,7 @@ export const PracticePage: React.FC<PracticePageProps> = ({
   const [wrongShake, setWrongShake] = useState(false);
   const [waitingOpponent, setWaitingOpponent] = useState(false);
   const [statusState, setStatusState] = useState<'playing' | 'wrong' | 'good_step' | 'solved'>('playing');
+  const [earnedStarOnThisRun, setEarnedStarOnThisRun] = useState(false);
 
   const initBoardForPuzzle = useCallback((puzzle: Puzzle | undefined) => {
     if (!puzzle) return;
@@ -200,6 +207,7 @@ export const PracticePage: React.FC<PracticePageProps> = ({
     setWrongShake(false);
     setWaitingOpponent(false);
     setStatusState('playing');
+    setEarnedStarOnThisRun(false);
   }, []);
 
   useEffect(() => {
@@ -207,6 +215,19 @@ export const PracticePage: React.FC<PracticePageProps> = ({
       initBoardForPuzzle(activePuzzle);
     }
   }, [selectedTopic, activePuzzle, initBoardForPuzzle]);
+
+  useEffect(() => {
+    if (!selectedTopic || !activePuzzle?.id || !puzzleListRef.current) return;
+    const container = puzzleListRef.current;
+    const activeBtn = container.querySelector<HTMLElement>(
+      `[data-puzzle-id="${activePuzzle.id}"]`
+    );
+    if (activeBtn) {
+      const targetTop =
+        activeBtn.offsetTop - container.offsetTop - container.clientHeight / 2 + activeBtn.clientHeight / 2;
+      container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+    }
+  }, [selectedTopic, activePuzzle?.id, puzzleFilter]);
 
   // If entering a topic with 0 preloaded puzzles, fetch 1 from Lichess automatically
   useEffect(() => {
@@ -234,6 +255,7 @@ export const PracticePage: React.FC<PracticePageProps> = ({
   const handleOpenTopic = (topicId: PracticeTopicId) => {
     setSelectedTopic(topicId);
     setActivePuzzleId('');
+    setPuzzleFilter('all');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -306,6 +328,8 @@ export const PracticePage: React.FC<PracticePageProps> = ({
 
     const nextIdx = stepIdx + 1;
     if (nextIdx >= activePuzzle.solutionMoves.length || chess.isCheckmate()) {
+      const firstTime = !profile.solvedPuzzleIds.includes(activePuzzle.id);
+      setEarnedStarOnThisRun(firstTime);
       setStatusState('solved');
       soundEngine.playSuccess(profile.soundEnabled);
       onSolveFreePractice(activePuzzle);
@@ -337,6 +361,8 @@ export const PracticePage: React.FC<PracticePageProps> = ({
         setWaitingOpponent(false);
 
         if (afterOppIdx >= activePuzzle.solutionMoves.length) {
+          const firstTime = !profile.solvedPuzzleIds.includes(activePuzzle.id);
+          setEarnedStarOnThisRun(firstTime);
           setStatusState('solved');
           soundEngine.playSuccess(profile.soundEnabled);
           onSolveFreePractice(activePuzzle);
@@ -456,21 +482,22 @@ export const PracticePage: React.FC<PracticePageProps> = ({
       <div className="space-y-6 pb-10">
         <section className="rounded-2xl p-6 sm:p-8 bg-stone-900 text-white border border-stone-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-2">
-            <span className="inline-block px-2.5 py-0.5 rounded bg-stone-800 border border-stone-700 text-stone-300 text-xs font-semibold">
-              Luyện tập Chủ đề Tự chọn • Không tính Sao xếp hạng
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-wood-500/20 border border-wood-400/30 text-wood-300 text-xs font-semibold">
+              <Star className="w-3.5 h-3.5 fill-wood-400 text-wood-400" />
+              <span>Luyện tập Chủ đề Tự chọn • +1 Sao mỗi bài giải đúng</span>
             </span>
             <h1 className="text-2xl sm:text-3xl font-bold text-white">
               Chọn Chủ Đề Chiến Thuật
             </h1>
             <p className="text-sm text-stone-300 max-w-2xl leading-relaxed">
-              Chọn 1 trong 6 dạng bài tập dưới đây để vào bàn cờ rèn luyện chiến thuật.
+              Chọn 1 trong 6 dạng bài tập dưới đây để vào bàn cờ rèn luyện chiến thuật và tích lũy +1 Sao cho mỗi bài giải đúng.
             </p>
           </div>
 
           <div className="px-4 py-3 rounded-xl bg-stone-800 border border-stone-700 shrink-0 self-start md:self-center">
-            <span className="text-xs text-stone-400 block">Tổng số bài đã giải</span>
+            <span className="text-xs text-stone-400 block">Tổng số bài tự chọn đã giải</span>
             <span className="text-xl font-bold text-wood-300">
-              {profile.solvedPuzzleIds.length} bài tập
+              {profile.solvedPuzzleIds.length} bài (+{profile.solvedPuzzleIds.length} Sao)
             </span>
           </div>
         </section>
@@ -512,7 +539,7 @@ export const PracticePage: React.FC<PracticePageProps> = ({
                 </div>
 
                 <div className="pt-3 border-t border-stone-100 flex items-center justify-between text-xs font-bold w-full">
-                  <span className="text-wood-700">Đã giải: {solvedCount} bài</span>
+                  <span className="text-wood-700">Đã giải: {solvedCount} bài (+{solvedCount} Sao)</span>
                   <span className="inline-flex items-center gap-1 text-stone-900 group-hover:translate-x-0.5 transition-transform">
                     <span>Vào giải bài</span>
                     <ArrowRight className="w-4 h-4" />
@@ -527,11 +554,39 @@ export const PracticePage: React.FC<PracticePageProps> = ({
   }
 
   // =========================================================================
-  // PAGE 2: PUZZLE SOLVING PAGE (CHESSBOARD + MOVE NOTATION ONLY)
+  // PAGE 2: PUZZLE SOLVING PAGE (PUZZLE LIST + CHESSBOARD + MOVE NOTATION)
   // =========================================================================
   const solvedInThisTopic = topicPuzzles.filter((p) =>
     profile.solvedPuzzleIds.includes(p.id)
   ).length;
+  const unsolvedInThisTopic = Math.max(0, topicPuzzles.length - solvedInThisTopic);
+
+  const filteredTopicPuzzles = topicPuzzles
+    .map((pz, index) => ({
+      pz,
+      index,
+      isSolved: profile.solvedPuzzleIds.includes(pz.id),
+    }))
+    .filter((entry) => {
+      if (puzzleFilter === 'solved') return entry.isSolved;
+      if (puzzleFilter === 'unsolved') return !entry.isSolved;
+      return true;
+    });
+
+  const handleFetchExtraLichessPuzzle = async () => {
+    if (!selectedTopic || fetchingNext) return;
+    setFetchingNext(true);
+    const fresh = await fetchOneLichessPuzzle({
+      angle: selectedTopic,
+      difficulty: 'easier',
+    });
+    setFetchingNext(false);
+    if (fresh && !puzzles.some((p) => p.id === fresh.id)) {
+      onAddPuzzles([fresh]);
+      setPuzzleFilter('all');
+      setActivePuzzleId(fresh.id);
+    }
+  };
 
   return (
     <div className="space-y-5 pb-10">
@@ -568,17 +623,190 @@ export const PracticePage: React.FC<PracticePageProps> = ({
         </div>
 
         <div className="px-4 py-2.5 rounded-xl bg-stone-800 border border-stone-700 text-xs self-start sm:self-center shrink-0">
-          <span className="text-stone-400 block">Đã giải chủ đề này</span>
+          <span className="text-stone-400 block">Tiến độ chủ đề này</span>
           <span className="text-base font-bold text-wood-300">
-            {solvedInThisTopic} bài
+            {solvedInThisTopic}/{topicPuzzles.length} bài (+{solvedInThisTopic} Sao)
           </span>
         </div>
       </section>
 
-      {/* WORKSPACE: CHESSBOARD + MOVE NOTATION */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* CHESSBOARD */}
-        <main className="lg:col-span-8 card-clean p-5 sm:p-6 space-y-4">
+      {/* WORKSPACE: PUZZLE LIST + CHESSBOARD + MOVE NOTATION */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* LEFT PANEL: PUZZLE LIST SIDEBAR */}
+        <aside className="order-2 lg:order-1 lg:col-span-3 card-clean p-4 flex flex-col justify-between gap-3">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between pb-2.5 border-b border-stone-200">
+              <div className="flex items-center gap-2">
+                <ListChecks className="w-4 h-4 text-wood-700" />
+                <h3 className="text-sm sm:text-base font-bold text-stone-900">
+                  Danh sách bài
+                </h3>
+              </div>
+              <span className="px-2 py-0.5 rounded bg-wood-50 border border-wood-200 text-wood-800 text-xs font-bold">
+                {solvedInThisTopic}/{topicPuzzles.length}
+              </span>
+            </div>
+
+            {/* Filter Pills */}
+            <div className="grid grid-cols-3 gap-1 bg-stone-100 p-1 rounded-xl text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setPuzzleFilter('all')}
+                className={`py-1.5 px-1.5 rounded-lg transition-colors ${
+                  puzzleFilter === 'all'
+                    ? 'bg-stone-900 text-white'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                Tất cả ({topicPuzzles.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setPuzzleFilter('unsolved')}
+                className={`py-1.5 px-1.5 rounded-lg transition-colors ${
+                  puzzleFilter === 'unsolved'
+                    ? 'bg-stone-900 text-white'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                Chưa ({unsolvedInThisTopic})
+              </button>
+              <button
+                type="button"
+                onClick={() => setPuzzleFilter('solved')}
+                className={`py-1.5 px-1.5 rounded-lg transition-colors ${
+                  puzzleFilter === 'solved'
+                    ? 'bg-wood-600 text-white'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                Đã giải ({solvedInThisTopic})
+              </button>
+            </div>
+
+            {/* Scrollable Puzzle Items */}
+            {filteredTopicPuzzles.length === 0 ? (
+              <div className="py-10 px-3 text-center rounded-xl bg-stone-50 border border-stone-200/80 text-xs text-stone-500">
+                {puzzleFilter === 'solved'
+                  ? 'Chưa có bài nào đã giải trong chủ đề này.'
+                  : puzzleFilter === 'unsolved'
+                  ? 'Tuyệt vời! Bạn đã giải hết các bài hiện có.'
+                  : 'Đang tải danh sách bài tập...'}
+              </div>
+            ) : (
+              <div
+                ref={puzzleListRef}
+                className="space-y-1.5 max-h-[450px] overflow-y-auto pr-1"
+              >
+                {filteredTopicPuzzles.map(({ pz, index, isSolved }) => {
+                  const isActive = activePuzzle?.id === pz.id;
+                  const sideToMove = pz.fen.split(' ')[1] === 'b' ? 'Đen đi' : 'Trắng đi';
+                  const subLabel = pz.stepsBook
+                    ? `${pz.stepsBook} • ${sideToMove}`
+                    : pz.lichessRating
+                    ? `Lichess Elo ${pz.lichessRating} • ${sideToMove}`
+                    : sideToMove;
+
+                  return (
+                    <button
+                      key={pz.id}
+                      data-puzzle-id={pz.id}
+                      type="button"
+                      onClick={() => setActivePuzzleId(pz.id)}
+                      className={`w-full p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors ${
+                        isActive
+                          ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                          : isSolved
+                          ? 'bg-emerald-50/60 hover:bg-emerald-50 border-emerald-200 text-stone-900'
+                          : 'bg-white hover:bg-wood-50 border-stone-200 text-stone-900'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                            isActive
+                              ? 'bg-wood-600 text-white'
+                              : isSolved
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-stone-100 text-stone-700'
+                          }`}
+                        >
+                          #{index + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <p
+                            className={`text-xs font-bold truncate ${
+                              isActive ? 'text-white' : 'text-stone-900'
+                            }`}
+                          >
+                            Bài #{index + 1}
+                          </p>
+                          <p
+                            className={`text-[10px] truncate ${
+                              isActive ? 'text-stone-300' : 'text-stone-500'
+                            }`}
+                          >
+                            {subLabel}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 flex items-center">
+                        {isSolved ? (
+                          <span
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                              isActive
+                                ? 'bg-emerald-500/25 text-emerald-200'
+                                : 'bg-emerald-100 text-emerald-700'
+                            }`}
+                          >
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>+1★</span>
+                          </span>
+                        ) : (
+                          <span
+                            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                              isActive
+                                ? 'bg-stone-800 text-wood-300'
+                                : 'bg-wood-50 text-wood-700'
+                            }`}
+                          >
+                            <Star className="w-2.5 h-2.5 fill-current" />
+                            <span>1</span>
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            disabled={fetchingNext}
+            onClick={() => {
+              void handleFetchExtraLichessPuzzle();
+            }}
+            className="w-full btn-white py-2 px-3 text-xs flex items-center justify-center gap-1.5"
+          >
+            {fetchingNext ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Đang tải bài mới...</span>
+              </>
+            ) : (
+              <>
+                <Plus className="w-3.5 h-3.5 text-wood-700" />
+                <span>Tải thêm bài từ Lichess</span>
+              </>
+            )}
+          </button>
+        </aside>
+
+        {/* CENTER PANEL: CHESSBOARD */}
+        <main className="order-1 lg:order-2 lg:col-span-6 card-clean p-4 sm:p-5 space-y-4">
           {activePuzzle ? (
             <>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-wood-50 border border-stone-200 rounded-xl p-4">
@@ -586,6 +814,10 @@ export const PracticePage: React.FC<PracticePageProps> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="px-2.5 py-0.5 rounded text-xs font-semibold bg-stone-900 text-white">
                       {orientation === 'white' ? 'Trắng đi' : 'Đen đi'}
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-wood-100 text-wood-800 text-xs font-bold">
+                      <Star className="w-3 h-3 fill-wood-600 text-wood-600" />
+                      <span>+1 Sao</span>
                     </span>
                     {activePuzzleIndex >= 0 && (
                       <span className="text-xs font-semibold text-wood-700">
@@ -671,11 +903,19 @@ export const PracticePage: React.FC<PracticePageProps> = ({
               {statusState === 'solved' ? (
                 <div className="p-4 rounded-xl bg-wood-50 border border-wood-400 flex flex-col sm:flex-row items-center justify-between gap-3 animate-pop">
                   <div>
-                    <h3 className="text-base font-bold text-stone-900">
-                      Chính xác! Đã giải xong thế cờ.
+                    <h3 className="text-base font-bold text-stone-900 flex items-center gap-1.5">
+                      <span>Chính xác! Đã giải xong thế cờ.</span>
+                      {earnedStarOnThisRun && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-wood-600 text-white text-xs font-bold">
+                          <Star className="w-3 h-3 fill-white text-white" />
+                          <span>+1 Sao</span>
+                        </span>
+                      )}
                     </h3>
                     <p className="text-xs text-stone-600">
-                      Bấm Bài tiếp theo để chuyển sang thế cờ mới.
+                      {earnedStarOnThisRun
+                        ? 'Đã cộng +1 Sao vào Bảng Xếp Hạng. Bấm Bài tiếp theo để giải thế cờ mới!'
+                        : 'Bài này bạn đã nhận Sao trước đó. Bấm Bài tiếp theo để chuyển sang thế cờ mới.'}
                     </p>
                   </div>
 
@@ -730,7 +970,7 @@ export const PracticePage: React.FC<PracticePageProps> = ({
         </main>
 
         {/* RIGHT PANEL: MOVE NOTATION (BIÊN BẢN NƯỚC ĐI) */}
-        <aside className="lg:col-span-4 card-clean p-5 flex flex-col justify-between gap-4 min-h-[360px]">
+        <aside className="order-3 lg:col-span-3 card-clean p-4 sm:p-5 flex flex-col justify-between gap-4 min-h-[360px]">
           <div className="space-y-3">
             <div className="flex items-center justify-between pb-3 border-b border-stone-200">
               <div className="flex items-center gap-2">

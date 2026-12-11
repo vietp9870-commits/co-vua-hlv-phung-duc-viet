@@ -37,6 +37,7 @@ interface CoachAdminPageProps {
   tournaments: TournamentInfo[];
   homeworks: HomeworkAssignment[];
   todayStr: string;
+  onRenameAccount: (accountId: string, newName: string) => Promise<void> | void;
   onDeleteAccount: (accountId: string) => Promise<void> | void;
   onUpsertTournament: (item: TournamentInfo) => Promise<void> | void;
   onDeleteTournament: (id: string) => Promise<void> | void;
@@ -211,6 +212,7 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
   tournaments,
   homeworks,
   todayStr,
+  onRenameAccount,
   onDeleteAccount,
   onUpsertTournament,
   onDeleteTournament,
@@ -221,10 +223,33 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
 
   // 1. Account Management State
   const [accountQuery, setAccountQuery] = useState('');
+  const [editingNameAccId, setEditingNameAccId] = useState<string | null>(null);
+  const [editingNameInput, setEditingNameInput] = useState('');
+  const [savingNameAccId, setSavingNameAccId] = useState<string | null>(null);
+  const [savedNameAccId, setSavedNameAccId] = useState<string | null>(null);
   const [confirmDeleteAccId, setConfirmDeleteAccId] = useState<string | null>(null);
   const [viewingHistoryAccId, setViewingHistoryAccId] = useState<string | null>(null);
   const [studentHistory, setStudentHistory] = useState<SolveHistoryEntry[]>([]);
   const [loadingStudentHistory, setLoadingStudentHistory] = useState(false);
+
+  const handleStartEditName = (acc: RegisteredAccount) => {
+    setConfirmDeleteAccId(null);
+    setEditingNameAccId(acc.id);
+    setEditingNameInput(acc.profile.name);
+  };
+
+  const handleSaveStudentName = async (acc: RegisteredAccount) => {
+    const trimmed = editingNameInput.trim();
+    if (!trimmed) return;
+    setSavingNameAccId(acc.id);
+    await onRenameAccount(acc.id, trimmed);
+    setSavingNameAccId(null);
+    setEditingNameAccId(null);
+    setSavedNameAccId(acc.id);
+    setTimeout(() => {
+      setSavedNameAccId((prev) => (prev === acc.id ? null : prev));
+    }, 2500);
+  };
 
   const handleToggleStudentHistory = async (accountId: string) => {
     if (viewingHistoryAccId === accountId) {
@@ -495,7 +520,7 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
               Quản Trị Lớp Cờ Vua — HLV Phùng Đức Việt
             </h1>
             <p className="text-xs sm:text-sm text-stone-300">
-              Quản lý & xóa tài khoản học viên, cập nhật thông tin giải đấu và giao bài tập về nhà.
+              Quản lý, sửa tên & xóa tài khoản học viên, cập nhật thông tin giải đấu và giao bài tập về nhà.
             </p>
           </div>
 
@@ -529,7 +554,7 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
             }`}
           >
             <Users className="w-4 h-4" />
-            <span>Quản lý & Xóa tài khoản</span>
+            <span>Quản lý tài khoản</span>
           </button>
 
           <button
@@ -584,7 +609,7 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
                 Danh Sách Tài Khoản Học Viên ({studentAccounts.length})
               </h2>
               <p className="text-xs text-stone-500">
-                HLV có quyền kiểm tra tiến độ hàng ngày và xóa tài khoản học viên khỏi hệ thống.
+                HLV có quyền sửa tên hiển thị, kiểm tra tiến độ hàng ngày và xóa tài khoản học viên khỏi hệ thống.
               </p>
             </div>
 
@@ -612,21 +637,70 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
                   acc.profile.completedHomeworkIds.length +
                   acc.profile.completedHomeworkPuzzleIds.length;
                 const isConfirming = confirmDeleteAccId === acc.id;
+                const isEditingName = editingNameAccId === acc.id;
+                const isSavingName = savingNameAccId === acc.id;
 
                 return (
                   <div
                     key={acc.id}
                     className="p-4 rounded-xl border border-stone-200 bg-white flex flex-col md:flex-row md:items-center justify-between gap-3"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
                       <div className="w-10 h-10 rounded-xl bg-stone-900 text-white flex items-center justify-center font-bold text-sm shrink-0">
                         {(acc.profile.name[0] || 'K').toUpperCase()}
                       </div>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <p className="font-bold text-sm text-stone-900">
-                            {acc.profile.name}
-                          </p>
+                          {isEditingName ? (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                void handleSaveStudentName(acc);
+                              }}
+                              className="flex flex-wrap items-center gap-1.5"
+                            >
+                              <input
+                                type="text"
+                                autoFocus
+                                maxLength={32}
+                                value={editingNameInput}
+                                onChange={(e) => setEditingNameInput(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Escape') {
+                                    setEditingNameAccId(null);
+                                  }
+                                }}
+                                placeholder="Nhập tên học viên..."
+                                className="px-2.5 py-1 rounded-lg border border-wood-500 focus:outline-none text-sm font-bold text-stone-900 w-44 sm:w-52"
+                              />
+                              <button
+                                type="submit"
+                                disabled={isSavingName || !editingNameInput.trim()}
+                                className="px-2.5 py-1 rounded-lg bg-wood-600 hover:bg-wood-700 text-white text-xs font-bold disabled:opacity-50"
+                              >
+                                {isSavingName ? 'Đang lưu...' : 'Lưu tên'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingNameAccId(null)}
+                                className="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-semibold"
+                              >
+                                Hủy
+                              </button>
+                            </form>
+                          ) : (
+                            <>
+                              <p className="font-bold text-sm text-stone-900">
+                                {acc.profile.name}
+                              </p>
+                              {savedNameAccId === acc.id && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>Đã đổi tên</span>
+                                </span>
+                              )}
+                            </>
+                          )}
                           <a
                             href={acc.profileUrl}
                             target="_blank"
@@ -646,13 +720,24 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
                             {acc.profile.totalStars} Sao
                           </span>
                           <span>• Nhiệm vụ hôm nay: {doneToday}/5</span>
-                          <span>• Bài tự chọn: {acc.profile.solvedPuzzleIds.length}</span>
+                          <span>• Bài tự chọn: {acc.profile.solvedPuzzleIds.length} (+{acc.profile.solvedPuzzleIds.length} Sao)</span>
                           <span>• Bài về nhà đã làm: {hwSolvedCount}</span>
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 self-end md:self-center shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 self-end md:self-center shrink-0">
+                      {!isEditingName && (
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditName(acc)}
+                          className="px-3 py-2 rounded-xl border border-stone-300 hover:bg-wood-50 text-stone-800 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                        >
+                          <Edit3 className="w-3.5 h-3.5 text-wood-700" />
+                          <span>Sửa tên</span>
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => {

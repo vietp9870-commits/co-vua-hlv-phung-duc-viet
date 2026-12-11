@@ -1,4 +1,5 @@
 import {
+  ChatMessage,
   ChessPlatform,
   DailyQuestSet,
   HomeworkAssignment,
@@ -183,6 +184,22 @@ export async function upsertAccountInDb(acc: RegisteredAccount): Promise<boolean
   const { error } = await sb
     .from('accounts')
     .upsert(accountToRow(acc), { onConflict: 'id' });
+
+  return !error;
+}
+
+export async function updateAccountDisplayNameInDb(
+  accountId: string,
+  newDisplayName: string
+): Promise<boolean> {
+  if (!accountId || accountId === COACH_ACCOUNT_ID) return false;
+  const sb = getSupabaseClient();
+  if (!sb) return false;
+
+  const { error } = await sb
+    .from('accounts')
+    .update({ display_name: newDisplayName })
+    .eq('id', accountId);
 
   return !error;
 }
@@ -513,4 +530,108 @@ export async function deleteHomeworkFromDb(hw: HomeworkAssignment): Promise<bool
   }
   const { error } = await sb.from('homeworks').delete().eq('id', hw.id);
   return !error;
+}
+
+// ============================================================================
+// 7. REAL-TIME CLUB CHAT (`public.chat_messages`)
+// ============================================================================
+
+function rowToChatMessage(r: Record<string, unknown>): ChatMessage {
+  return {
+    id: Number(r.id),
+    senderId: String(r.sender_id || ''),
+    senderName: String(r.sender_name || 'Kỳ thủ'),
+    senderRole: (r.sender_role as UserRole) === 'coach' ? 'coach' : 'student',
+    senderPlatform: (r.sender_platform as ChessPlatform) === 'chesscom' ? 'chesscom' : 'lichess',
+    senderUsername: String(r.sender_username || ''),
+    content: String(r.content || ''),
+    createdAt: String(r.created_at || new Date().toISOString()),
+  };
+}
+
+export async function fetchChatMessagesFromDb(limit = 120): Promise<ChatMessage[] | null> {
+  const sb = getSupabaseClient();
+  if (!sb) return null;
+
+  const { data, error } = await sb
+    .from('chat_messages')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  if (error || !data) return null;
+  return (data as Record<string, unknown>[]).map(rowToChatMessage).reverse();
+}
+
+export async function sendChatMessageInDb(params: {
+  senderId: string;
+  senderName: string;
+  senderRole: UserRole;
+  senderPlatform: ChessPlatform;
+  senderUsername: string;
+  content: string;
+}): Promise<ChatMessage | null> {
+  const trimmed = params.content.trim().slice(0, 500);
+  if (!trimmed) return null;
+  const sb = getSupabaseClient();
+  if (!sb) return null;
+
+  const { data, error } = await sb
+    .from('chat_messages')
+    .insert({
+      sender_id: params.senderId,
+      sender_name: params.senderName,
+      sender_role: params.senderRole,
+      sender_platform: params.senderPlatform,
+      sender_username: params.senderUsername,
+      content: trimmed,
+    })
+    .select('*')
+    .single();
+
+  if (error || !data) return null;
+  return rowToChatMessage(data as Record<string, unknown>);
+}
+
+export async function deleteChatMessageFromDb(messageId: number): Promise<boolean> {
+  const sb = getSupabaseClient();
+  if (!sb) return false;
+
+  const { error } = await sb.from('chat_messages').delete().eq('id', messageId);
+  return !error;
+}
+
+export function subscribeToChatMessages(callbacks: {
+  onInsert: (msg: ChatMessage) => void;
+  onDelete: (id: number) => void;
+}): () => void {
+  const sb = getSupabaseClient();
+  if (!sb) return () => {};
+
+  const channel = sb
+    .channel('club-chat-messages-live')
+    .on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'chat_messages' },
+      (payload) => {
+        if (payload.new && typeof payload.new === 'object') {
+          callbacks.onInsert(rowToChatMessage(payload.new as Record<string, unknown>));
+        }
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: 'DELETE', schema: 'public', table: 'chat_messages' },
+      (payload) => {
+        const oldRow = payload.old as Record<string, unknown> | undefined;
+        if (oldRow && oldRow.id !== undefined) {
+          callbacks.onDelete(Number(oldRow.id));
+        }
+      }
+    )
+    .subscribe();
+
+  return () => {
+    void sb.removeChannel(channel);
+  };
 }

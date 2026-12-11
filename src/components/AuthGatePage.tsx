@@ -246,22 +246,24 @@ export const AuthGatePage: React.FC<AuthGatePageProps> = ({
     : undefined;
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] flex flex-col justify-between py-8 px-4 sm:px-6">
+    <div className="min-h-screen chess-app-shell flex flex-col justify-between py-8 px-4 sm:px-6">
       <div className="max-w-4xl w-full mx-auto my-auto">
-        <div className="grid grid-cols-1 lg:grid-cols-12 rounded-2xl overflow-hidden border border-stone-300 shadow-lg bg-white">
+        <div className="grid grid-cols-1 lg:grid-cols-12 rounded-2xl overflow-hidden border border-stone-300/90 shadow-2xl bg-white/95 backdrop-blur-sm">
           {/* LEFT PANEL */}
           <div className="lg:col-span-5 bg-stone-900 text-white p-7 sm:p-8 flex flex-col justify-between gap-8 border-b lg:border-b-0 lg:border-r border-stone-800">
             <div className="space-y-5">
               <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-xl bg-wood-500 text-white flex items-center justify-center text-2xl font-serif">
-                  ♔
-                </div>
+                <img
+                  src="/knight-logo.png"
+                  alt="Chess with Coach Viet"
+                  className="w-11 h-11 rounded-xl object-cover border border-stone-700 bg-stone-900 shrink-0"
+                />
                 <div>
                   <h1 className="text-xl font-bold tracking-tight text-white">
-                    Cờ Vua HLV Phùng Đức Việt
+                    Chess with Coach Viet
                   </h1>
                   <p className="text-xs font-medium text-wood-300">
-                    Coach Fungdvie
+                    HLV Phùng Đức Việt
                   </p>
                 </div>
               </div>
@@ -292,7 +294,7 @@ export const AuthGatePage: React.FC<AuthGatePageProps> = ({
                 </li>
                 <li className="flex items-center gap-2">
                   <span className="text-wood-400">▪</span>
-                  <span>Luyện tập chiến thuật tự chọn không giới hạn từ Lichess</span>
+                  <span>Luyện tập chiến thuật tự chọn (+1 Sao mỗi bài giải đúng)</span>
                 </li>
               </ul>
             </div>
@@ -454,7 +456,7 @@ export const AuthGatePage: React.FC<AuthGatePageProps> = ({
                     <span>Đăng nhập Quản trị Huấn Luyện Viên</span>
                   </div>
                   <p className="text-xs text-stone-600 leading-relaxed">
-                    Dành riêng cho HLV Phùng Đức Việt: quản lý & xóa tài khoản học viên, cập nhật thông tin giải đấu và giao bài tập về nhà (FEN, PGN, PDF).
+                    Dành riêng cho HLV Phùng Đức Việt: quản lý, sửa tên & xóa tài khoản học viên, cập nhật thông tin giải đấu và giao bài tập về nhà (FEN, PGN, PDF).
                   </p>
                 </div>
 
@@ -776,8 +778,10 @@ export const AuthGatePage: React.FC<AuthGatePageProps> = ({
         </div>
       </div>
 
-      <footer className="text-center text-xs text-stone-500 pt-6">
-        Cờ Vua HLV Phùng Đức Việt • Liên kết tài khoản Lichess.org & Chess.com
+      <footer className="text-center pt-6">
+        <span className="inline-block px-4 py-1.5 rounded-full bg-white/85 backdrop-blur-sm border border-stone-200/90 text-xs font-medium text-stone-700 shadow-sm">
+          Chess with Coach Viet • HLV Phùng Đức Việt • Liên kết Lichess.org & Chess.com
+        </span>
       </footer>
     </div>
   );

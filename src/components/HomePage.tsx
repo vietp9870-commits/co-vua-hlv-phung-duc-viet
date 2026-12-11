@@ -6,6 +6,7 @@ import {
   Cpu,
   ExternalLink,
   Flame,
+  MessageSquare,
   Puzzle,
   ShieldCheck,
   Star,
@@ -68,7 +69,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-7 space-y-4">
             <span className="inline-block px-3 py-1 rounded-md bg-wood-500/20 border border-wood-400/30 text-wood-300 text-xs font-semibold">
-              Cờ Vua HLV Phùng Đức Việt • Coach Fungdvie
+              Chess with Coach Viet • HLV Phùng Đức Việt
             </span>
 
             <h1 className="text-2xl sm:text-4xl font-bold leading-tight text-white">
@@ -106,6 +107,14 @@ export const HomePage: React.FC<HomePageProps> = ({
               >
                 <BookOpen className="w-4 h-4 text-wood-700" />
                 <span>Bài tập về nhà ({homeworks.length})</span>
+              </button>
+
+              <button
+                onClick={() => onNavigate('chat')}
+                className="bg-stone-800 hover:bg-stone-700 text-white border border-stone-700 font-semibold rounded-xl px-5 py-3 text-sm sm:text-base flex items-center gap-2 transition-colors"
+              >
+                <MessageSquare className="w-4 h-4 text-wood-300" />
+                <span>Phòng Chat CLB</span>
               </button>
             </div>
           </div>
@@ -279,8 +288,8 @@ export const HomePage: React.FC<HomePageProps> = ({
               <div className="w-11 h-11 rounded-xl bg-wood-100 text-stone-900 border border-wood-200 flex items-center justify-center">
                 <Puzzle className="w-5 h-5" />
               </div>
-              <span className="px-2.5 py-0.5 rounded-md bg-stone-100 text-stone-600 text-xs font-semibold">
-                6 chuyên đề
+              <span className="px-2.5 py-0.5 rounded-md bg-wood-100 text-wood-800 text-xs font-bold">
+                +1 Sao / bài
               </span>
             </div>
             <h2 className="text-lg font-bold text-stone-900">
@@ -292,8 +301,8 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
 
           <div className="pt-3 border-t border-stone-100 flex items-center justify-between text-xs font-bold">
-            <span className="text-stone-500">
-              Đã luyện: {profile.solvedPuzzleIds.length} bài
+            <span className="text-wood-700">
+              Đã luyện: {profile.solvedPuzzleIds.length} bài (+{profile.solvedPuzzleIds.length} Sao)
             </span>
             <span className="text-stone-900 flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
               <span>Chọn chủ đề</span>
@@ -409,7 +418,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 Bảng Xếp Hạng Đua Top Sao
               </h2>
               <p className="text-xs text-stone-500">
-                Điểm Sao được tích lũy duy nhất từ 5 bài Nhiệm vụ hàng ngày mỗi ngày
+                Điểm Sao tích lũy từ 5 bài Nhiệm vụ hàng ngày và Luyện tập tự chọn (+1 Sao/bài)
               </p>
             </div>
           </div>

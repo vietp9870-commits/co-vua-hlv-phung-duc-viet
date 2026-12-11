@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { MessageSquare } from 'lucide-react';
 import { AuthGatePage } from './components/AuthGatePage';
 import { BearBotPage } from './components/BearBotPage';
+import { ChatPage } from './components/ChatPage';
 import { CoachAdminPage } from './components/CoachAdminPage';
 import { DailyQuestsPage } from './components/DailyQuestsPage';
 import { HomePage } from './components/HomePage';
@@ -11,6 +13,7 @@ import { ProfilePage } from './components/ProfilePage';
 import { FALLBACK_PUZZLES } from './data/mockData';
 import {
   BearLevel,
+  ChatMessage,
   DailyQuestItem,
   DailyQuestSet,
   HomeworkAssignment,
@@ -30,27 +33,34 @@ import {
   DEFAULT_PROFILE,
   getTodayStr,
   loadAccounts,
+  loadCachedChatMessages,
   loadCachedDailyQuestSet,
   loadCurrentAccountId,
   loadFreePuzzles,
   loadHomeworks,
+  loadLastReadChatId,
   loadTournaments,
   loadUsedDailyPuzzleHistory,
   normalizeStoredProfile,
+  sanitizeDisplayName,
   saveAccounts,
+  saveCachedChatMessages,
   saveCachedDailyQuestSet,
   saveCurrentAccountId,
   saveFreePuzzles,
   saveHomeworks,
+  saveLastReadChatId,
   saveTournaments,
   saveUsedDailyPuzzleHistory,
 } from './utils/storage';
 import {
   computeUpdatedStreak,
   deleteAccountFromDb,
+  deleteChatMessageFromDb,
   deleteHomeworkFromDb,
   deleteTournamentFromDb,
   fetchAllAccountsFromDb,
+  fetchChatMessagesFromDb,
   fetchDailyQuestSetFromDb,
   fetchHomeworksFromDb,
   fetchRecentDailyPuzzleIdsFromDb,
@@ -58,6 +68,9 @@ import {
   insertHomeworkInDb,
   recordSolveHistoryInDb,
   saveDailyQuestSetToDb,
+  sendChatMessageInDb,
+  subscribeToChatMessages,
+  updateAccountDisplayNameInDb,
   upsertAccountInDb,
   upsertTournamentInDb,
 } from './utils/supabaseDb';
@@ -93,6 +106,16 @@ export const App: React.FC = () => {
   // Coach-managed Tournaments & Homework Assignments (synced with Supabase)
   const [tournaments, setTournaments] = useState<TournamentInfo[]>(() => loadTournaments());
   const [homeworks, setHomeworks] = useState<HomeworkAssignment[]>(() => loadHomeworks());
+
+  // Real-time Club Chat Messages (synced via Supabase Realtime)
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() =>
+    loadCachedChatMessages()
+  );
+  const [loadingChat, setLoadingChat] = useState(false);
+  const [lastReadChatId, setLastReadChatId] = useState<number>(() => {
+    const initId = loadCurrentAccountId();
+    return initId ? loadLastReadChatId(initId) : 0;
+  });
 
   // 1. Daily Quests (ONLY source of Ranked Stars — strictly 5 quests/day, shared via Supabase)
   const [dailyQuestSet, setDailyQuestSet] = useState<DailyQuestSet | null>(() =>
@@ -147,10 +170,20 @@ export const App: React.FC = () => {
     void syncAllFromSupabase(true);
   }, [syncAllFromSupabase]);
 
-  // Refresh live data from Supabase when switching tabs
+  // Refresh live data from Supabase when switching tabs or returning to window
   useEffect(() => {
     void syncAllFromSupabase(false);
   }, [activeTab, syncAllFromSupabase]);
+
+  useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        void syncAllFromSupabase(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [syncAllFromSupabase]);
 
   // Load 506 verified Steps Method puzzles from public/steps-puzzles.json
   useEffect(() => {
@@ -259,6 +292,121 @@ export const App: React.FC = () => {
     }
     return accounts.find((a) => a.id === currentAccountId) || null;
   }, [accounts, currentAccountId, coachSessionAccount]);
+
+  const refreshChatMessages = useCallback(async () => {
+    const rows = await fetchChatMessagesFromDb(120);
+    if (rows) {
+      setChatMessages(rows);
+      saveCachedChatMessages(rows);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!currentAccountId) return;
+    setLastReadChatId(loadLastReadChatId(currentAccountId));
+  }, [currentAccountId]);
+
+  useEffect(() => {
+    if (!currentAccount) return;
+    let cancelled = false;
+    setLoadingChat(true);
+    fetchChatMessagesFromDb(120)
+      .then((rows) => {
+        if (!cancelled && rows) {
+          setChatMessages(rows);
+          saveCachedChatMessages(rows);
+          // Initialize lastReadChatId on very first visit so historical messages don't flood badge
+          const existingRead = loadLastReadChatId(currentAccount.id);
+          if (existingRead === 0 && rows.length > 0) {
+            const newestId = rows[rows.length - 1].id;
+            saveLastReadChatId(currentAccount.id, newestId);
+            setLastReadChatId(newestId);
+          }
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingChat(false);
+      });
+
+    const unsubscribe = subscribeToChatMessages({
+      onInsert: (incoming) => {
+        setChatMessages((prev) => {
+          if (prev.some((m) => m.id === incoming.id)) return prev;
+          const next = [...prev, incoming].slice(-120);
+          saveCachedChatMessages(next);
+          return next;
+        });
+      },
+      onDelete: (deletedId) => {
+        setChatMessages((prev) => {
+          const next = prev.filter((m) => m.id !== deletedId);
+          saveCachedChatMessages(next);
+          return next;
+        });
+      },
+    });
+
+    const fallbackPoll = window.setInterval(() => {
+      void refreshChatMessages();
+    }, 15000);
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      window.clearInterval(fallbackPoll);
+    };
+  }, [currentAccount?.id, refreshChatMessages]);
+
+  useEffect(() => {
+    if (activeTab !== 'chat' || !currentAccount || chatMessages.length === 0) return;
+    const newestId = chatMessages[chatMessages.length - 1].id;
+    if (newestId > lastReadChatId) {
+      setLastReadChatId(newestId);
+      saveLastReadChatId(currentAccount.id, newestId);
+    }
+  }, [activeTab, chatMessages, currentAccount, lastReadChatId]);
+
+  const unreadChatCount = useMemo(() => {
+    if (!currentAccount || activeTab === 'chat') return 0;
+    return chatMessages.filter(
+      (m) => m.id > lastReadChatId && m.senderId !== currentAccount.id
+    ).length;
+  }, [chatMessages, lastReadChatId, currentAccount, activeTab]);
+
+  const handleSendChatMessage = async (content: string): Promise<boolean> => {
+    if (!currentAccount) return false;
+    const created = await sendChatMessageInDb({
+      senderId: currentAccount.id,
+      senderName: currentAccount.profile.name,
+      senderRole: currentAccount.role === 'coach' ? 'coach' : 'student',
+      senderPlatform: currentAccount.platform,
+      senderUsername: currentAccount.platformUsername,
+      content,
+    });
+    if (!created) return false;
+
+    setChatMessages((prev) => {
+      if (prev.some((m) => m.id === created.id)) return prev;
+      const next = [...prev, created].slice(-120);
+      saveCachedChatMessages(next);
+      return next;
+    });
+    setLastReadChatId(created.id);
+    saveLastReadChatId(currentAccount.id, created.id);
+    return true;
+  };
+
+  const handleDeleteChatMessage = async (messageId: number): Promise<void> => {
+    if (!currentAccount) return;
+    const ok = await deleteChatMessageFromDb(messageId);
+    if (ok) {
+      setChatMessages((prev) => {
+        const next = prev.filter((m) => m.id !== messageId);
+        saveCachedChatMessages(next);
+        return next;
+      });
+    }
+  };
 
   const handleRegisterAccount = (newAccount: RegisteredAccount) => {
     const studentAcc: RegisteredAccount = { ...newAccount, role: 'student' };
@@ -434,7 +582,7 @@ export const App: React.FC = () => {
   };
 
   /**
-   * Free Theme Practice (0 Stars) — records progress & history to Supabase.
+   * Free Theme Practice (+1 Star per unique solved puzzle) — records Stars, progress & history to Supabase.
    */
   const handleSolveFreePractice = (puzzle: Puzzle) => {
     if (!currentAccount) return;
@@ -443,14 +591,16 @@ export const App: React.FC = () => {
 
     updateCurrentAccountAndSync((acc) => {
       const prev = acc.profile;
+      const alreadySolved = prev.solvedPuzzleIds.includes(puzzle.id);
       const streak = computeUpdatedStreak(prev.streakDays, prev.lastActiveDate, today);
-      const nextSolved = prev.solvedPuzzleIds.includes(puzzle.id)
+      const nextSolved = alreadySolved
         ? prev.solvedPuzzleIds
         : [...prev.solvedPuzzleIds, puzzle.id];
       return {
         ...acc,
         profile: {
           ...prev,
+          totalStars: alreadySolved ? prev.totalStars : prev.totalStars + 1,
           solvedPuzzleIds: nextSolved,
           streakDays: streak.streakDays,
           lastActiveDate: streak.lastActiveDate,
@@ -465,7 +615,7 @@ export const App: React.FC = () => {
         puzzleTitle: puzzle.title,
         mode: 'practice',
         topic: puzzle.topicAngle || 'Luyện tập tự chọn',
-        starsEarned: 0,
+        starsEarned: 1,
       });
     }
   };
@@ -583,6 +733,28 @@ export const App: React.FC = () => {
   };
 
   // Coach Management Actions (Synced Directly to Supabase)
+  const handleRenameStudentAccount = async (accountId: string, newName: string) => {
+    if (accountId === COACH_ACCOUNT_ID) return;
+    const target = accounts.find((a) => a.id === accountId);
+    const cleanName = sanitizeDisplayName(newName, target?.platformUsername || 'Kỳ thủ');
+    await updateAccountDisplayNameInDb(accountId, cleanName);
+    setAccounts((prev) => {
+      const next = prev.map((a) =>
+        a.id === accountId
+          ? {
+              ...a,
+              profile: {
+                ...a.profile,
+                name: cleanName,
+              },
+            }
+          : a
+      );
+      saveAccounts(next);
+      return next;
+    });
+  };
+
   const handleDeleteStudentAccount = async (accountId: string) => {
     if (accountId === COACH_ACCOUNT_ID) return;
     await deleteAccountFromDb(accountId);
@@ -664,13 +836,14 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF8F5]">
+    <div className="min-h-screen flex flex-col chess-app-shell">
       <Navbar
         activeTab={activeTab}
         onSelectTab={navigateToTab}
         account={currentAccount}
         profile={profile}
         homeworkCount={homeworks.length}
+        chatUnreadCount={unreadChatCount}
         onToggleSound={() =>
           updateProfileState({ ...profile, soundEnabled: !profile.soundEnabled })
         }
@@ -732,12 +905,25 @@ export const App: React.FC = () => {
           />
         )}
 
+        {activeTab === 'chat' && (
+          <ChatPage
+            currentAccount={currentAccount}
+            allAccounts={accounts}
+            messages={chatMessages}
+            loading={loadingChat}
+            onSendMessage={handleSendChatMessage}
+            onDeleteMessage={handleDeleteChatMessage}
+            onRefreshMessages={refreshChatMessages}
+          />
+        )}
+
         {activeTab === 'coach' && isCoach && (
           <CoachAdminPage
             accounts={accounts}
             tournaments={tournaments}
             homeworks={homeworks}
             todayStr={todayStr}
+            onRenameAccount={handleRenameStudentAccount}
             onDeleteAccount={handleDeleteStudentAccount}
             onUpsertTournament={handleUpsertTournament}
             onDeleteTournament={handleDeleteTournament}
@@ -759,9 +945,27 @@ export const App: React.FC = () => {
         )}
       </main>
 
-      <footer className="border-t border-stone-200 bg-white py-5 px-4 text-center text-xs text-stone-500">
+      {activeTab !== 'chat' && (
+        <button
+          type="button"
+          onClick={() => navigateToTab('chat')}
+          title="Mở Phòng Chat CLB"
+          className="fixed bottom-5 right-5 z-30 flex items-center gap-2 px-4 py-3 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white shadow-lg border border-stone-700 transition-transform hover:scale-105"
+        >
+          <MessageSquare className="w-4 h-4 text-wood-300" />
+          <span className="text-xs sm:text-sm font-bold">Chat CLB</span>
+          {unreadChatCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-wood-500 text-white text-[10px] font-bold">
+              {unreadChatCount}
+            </span>
+          )}
+        </button>
+      )}
+
+      <footer className="border-t border-stone-200/90 bg-white/90 backdrop-blur-md py-5 px-4 text-center text-xs text-stone-600">
         <p>
-          <span className="font-bold text-stone-900">Cờ Vua HLV Phùng Đức Việt</span> • CSDL{' '}
+          <span className="font-bold text-stone-900">Chess with Coach Viet</span> •{' '}
+          <span className="text-wood-700 font-semibold">HLV Phùng Đức Việt</span> • CSDL{' '}
           <span className="text-stone-800 font-semibold">Supabase</span> • Tài khoản:{' '}
           <span className="text-wood-700 font-semibold">
             {isCoach
