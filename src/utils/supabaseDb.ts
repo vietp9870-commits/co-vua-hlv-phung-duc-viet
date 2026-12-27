@@ -1,8 +1,10 @@
 import {
+  AdvancedPuzzle,
   ChatMessage,
   ChessPlatform,
   DailyQuestSet,
   HomeworkAssignment,
+  OpeningStudy,
   PlatformRatings,
   RegisteredAccount,
   SolveHistoryEntry,
@@ -42,7 +44,12 @@ interface DbAccountRow {
   completed_homework_ids: string[] | null;
   daily_completed_by_date: Record<string, string[]> | null;
   daily_bonus_dates: string[] | null;
-  bear_stats: RegisteredAccount['profile']['bearStats'] | null;
+  bear_stats:
+    | (RegisteredAccount['profile']['bearStats'] & {
+        completedOpeningChapterIds?: string[];
+        solvedAdvancedPuzzleIds?: string[];
+      })
+    | null;
   created_at: string;
   last_login_at: string;
 }
@@ -89,14 +96,24 @@ function rowToAccount(row: DbAccountRow): RegisteredAccount {
       completedHomeworkIds: Array.isArray(row.completed_homework_ids)
         ? row.completed_homework_ids
         : [],
+      completedOpeningChapterIds: Array.isArray(row.bear_stats?.completedOpeningChapterIds)
+        ? row.bear_stats.completedOpeningChapterIds
+        : [],
+      solvedAdvancedPuzzleIds: Array.isArray(row.bear_stats?.solvedAdvancedPuzzleIds)
+        ? row.bear_stats.solvedAdvancedPuzzleIds
+        : [],
       dailyCompletedByDate:
         row.daily_completed_by_date && typeof row.daily_completed_by_date === 'object'
           ? row.daily_completed_by_date
           : {},
       dailyBonusDates: Array.isArray(row.daily_bonus_dates) ? row.daily_bonus_dates : [],
       bearStats: {
-        ...DEFAULT_PROFILE.bearStats,
-        ...(row.bear_stats || {}),
+        cubWins: row.bear_stats?.cubWins ?? DEFAULT_PROFILE.bearStats.cubWins,
+        cubGames: row.bear_stats?.cubGames ?? DEFAULT_PROFILE.bearStats.cubGames,
+        pandaWins: row.bear_stats?.pandaWins ?? DEFAULT_PROFILE.bearStats.pandaWins,
+        pandaGames: row.bear_stats?.pandaGames ?? DEFAULT_PROFILE.bearStats.pandaGames,
+        grizzlyWins: row.bear_stats?.grizzlyWins ?? DEFAULT_PROFILE.bearStats.grizzlyWins,
+        grizzlyGames: row.bear_stats?.grizzlyGames ?? DEFAULT_PROFILE.bearStats.grizzlyGames,
       },
     },
     row.platform_username
@@ -139,7 +156,11 @@ function accountToRow(acc: RegisteredAccount): DbAccountRow {
     completed_homework_ids: acc.profile.completedHomeworkIds,
     daily_completed_by_date: acc.profile.dailyCompletedByDate,
     daily_bonus_dates: acc.profile.dailyBonusDates,
-    bear_stats: acc.profile.bearStats,
+    bear_stats: {
+      ...acc.profile.bearStats,
+      completedOpeningChapterIds: acc.profile.completedOpeningChapterIds,
+      solvedAdvancedPuzzleIds: acc.profile.solvedAdvancedPuzzleIds,
+    },
     created_at: acc.createdAt,
     last_login_at: acc.lastLoginAt,
   };
@@ -216,7 +237,7 @@ export async function deleteAccountFromDb(accountId: string): Promise<boolean> {
 // 2. COACH PASSWORD IN SUPABASE (`public.coach_settings`)
 // ============================================================================
 
-const COACH_PASS_KEY = 'coach_password_hash';
+const COACH_PASS_KEY = 'coach_password_hash_v2';
 
 export async function verifyCoachPasswordOnline(plainPassword: string): Promise<boolean> {
   const candidateHash = hashPassword(plainPassword, COACH_ACCOUNT_ID);
@@ -634,4 +655,90 @@ export function subscribeToChatMessages(callbacks: {
   return () => {
     void sb.removeChannel(channel);
   };
+}
+
+// ============================================================================
+// 8. OPENING STUDIES (`public.coach_settings` key = 'opening_studies_v1')
+// ============================================================================
+
+const OPENING_STUDIES_KEY = 'opening_studies_v1';
+
+export async function fetchOpeningStudiesFromDb(): Promise<OpeningStudy[] | null> {
+  const sb = getSupabaseClient();
+  if (!sb) return null;
+
+  const { data, error } = await sb
+    .from('coach_settings')
+    .select('value')
+    .eq('key', OPENING_STUDIES_KEY)
+    .maybeSingle();
+
+  if (error || !data?.value) return null;
+
+  try {
+    const parsed = JSON.parse(String(data.value));
+    return Array.isArray(parsed) ? (parsed as OpeningStudy[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveOpeningStudiesToDb(studies: OpeningStudy[]): Promise<boolean> {
+  const sb = getSupabaseClient();
+  if (!sb) return false;
+
+  const { error } = await sb.from('coach_settings').upsert(
+    {
+      key: OPENING_STUDIES_KEY,
+      value: JSON.stringify(studies),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'key' }
+  );
+
+  return !error;
+}
+
+// ============================================================================
+// 9. ADVANCED PUZZLES (+10 STARS, `public.coach_settings` key = 'advanced_puzzles_v1')
+// ============================================================================
+
+const ADVANCED_PUZZLES_KEY = 'advanced_puzzles_v1';
+
+export async function fetchAdvancedPuzzlesFromDb(): Promise<AdvancedPuzzle[] | null> {
+  const sb = getSupabaseClient();
+  if (!sb) return null;
+
+  const { data, error } = await sb
+    .from('coach_settings')
+    .select('value')
+    .eq('key', ADVANCED_PUZZLES_KEY)
+    .maybeSingle();
+
+  if (error || !data?.value) return null;
+
+  try {
+    const parsed = JSON.parse(String(data.value));
+    return Array.isArray(parsed) ? (parsed as AdvancedPuzzle[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveAdvancedPuzzlesToDb(
+  puzzles: AdvancedPuzzle[]
+): Promise<boolean> {
+  const sb = getSupabaseClient();
+  if (!sb) return false;
+
+  const { error } = await sb.from('coach_settings').upsert(
+    {
+      key: ADVANCED_PUZZLES_KEY,
+      value: JSON.stringify(puzzles),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'key' }
+  );
+
+  return !error;
 }

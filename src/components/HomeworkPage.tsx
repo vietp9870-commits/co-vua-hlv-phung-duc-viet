@@ -14,6 +14,12 @@ import {
 } from 'lucide-react';
 import { HomeworkAssignment, KidProfile, Puzzle } from '../types';
 import { loadHomeworkPdfBlob } from '../utils/pdfStore';
+import {
+  extractPromotionChar,
+  isLegalPawnPromotion,
+  PendingPromotion,
+  PromotionPieceChar,
+} from '../utils/promotion';
 import { soundEngine } from '../utils/sound';
 
 interface HomeworkPageProps {
@@ -131,6 +137,7 @@ export const HomeworkPage: React.FC<HomeworkPageProps> = ({
   const [stepIdx, setStepIdx] = useState(0);
   const [recordedMoves, setRecordedMoves] = useState<RecordedMove[]>([]);
   const [selectedSq, setSelectedSq] = useState<Square | null>(null);
+  const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
   const [lastMoveSquares, setLastMoveSquares] = useState<{ from: string; to: string } | null>(null);
   const [hintSquare, setHintSquare] = useState<string | null>(null);
   const [showHintText, setShowHintText] = useState(false);
@@ -157,6 +164,7 @@ export const HomeworkPage: React.FC<HomeworkPageProps> = ({
     setStepIdx(0);
     setRecordedMoves([]);
     setSelectedSq(null);
+    setPendingPromotion(null);
     setLastMoveSquares(null);
     setHintSquare(null);
     setShowHintText(false);
@@ -169,7 +177,11 @@ export const HomeworkPage: React.FC<HomeworkPageProps> = ({
     initBoard(activePuzzle);
   }, [activePuzzle, initBoard]);
 
-  const tryPlayerMove = (from: Square, to: Square): boolean => {
+  const tryPlayerMove = (
+    from: Square,
+    to: Square,
+    promotion: PromotionPieceChar = 'q'
+  ): boolean => {
     if (!activePuzzle || !selectedHw || statusState === 'solved' || waitingOpponent) {
       return false;
     }
@@ -177,7 +189,7 @@ export const HomeworkPage: React.FC<HomeworkPageProps> = ({
 
     let played;
     try {
-      played = chess.move({ from, to, promotion: 'q' });
+      played = chess.move({ from, to, promotion });
     } catch {
       played = null;
     }
@@ -185,7 +197,8 @@ export const HomeworkPage: React.FC<HomeworkPageProps> = ({
 
     const expected = activePuzzle.solutionMoves[stepIdx] || '';
     const isExactSan = normalizeMoveStr(played.san) === normalizeMoveStr(expected);
-    const isExactUci = `${played.from}${played.to}` === expected.toLowerCase().trim().slice(0, 4);
+    const playedUci = `${played.from}${played.to}${played.promotion || ''}`;
+    const isExactUci = playedUci === expected.toLowerCase().trim();
     const isFinalMate =
       stepIdx === activePuzzle.solutionMoves.length - 1 && chess.isCheckmate();
 
@@ -544,7 +557,34 @@ export const HomeworkPage: React.FC<HomeworkPageProps> = ({
                   position={fen}
                   boardOrientation={orientation}
                   arePiecesDraggable={statusState !== 'solved' && !waitingOpponent}
-                  onPieceDrop={(s, t) => tryPlayerMove(s as Square, t as Square)}
+                  promotionDialogVariant="modal"
+                  showPromotionDialog={Boolean(pendingPromotion)}
+                  promotionToSquare={pendingPromotion?.to ?? null}
+                  onPromotionCheck={(sourceSq, targetSq) =>
+                    statusState !== 'solved' &&
+                    !waitingOpponent &&
+                    isLegalPawnPromotion(
+                      gameRef.current,
+                      sourceSq as Square,
+                      targetSq as Square
+                    )
+                  }
+                  onPromotionPieceSelect={(piece) => {
+                    if (!piece) {
+                      setPendingPromotion(null);
+                      return false;
+                    }
+                    if (pendingPromotion) {
+                      const { from, to } = pendingPromotion;
+                      setPendingPromotion(null);
+                      tryPlayerMove(from, to, extractPromotionChar(piece));
+                      return false;
+                    }
+                    return true;
+                  }}
+                  onPieceDrop={(s, t, piece) =>
+                    tryPlayerMove(s as Square, t as Square, extractPromotionChar(piece))
+                  }
                   onSquareClick={(sq) => {
                     const square = sq as Square;
                     if (statusState === 'solved' || waitingOpponent) return;
@@ -553,6 +593,11 @@ export const HomeworkPage: React.FC<HomeworkPageProps> = ({
                         .moves({ square: selectedSq, verbose: true })
                         .some((m) => m.to === square);
                       if (legal) {
+                        if (isLegalPawnPromotion(gameRef.current, selectedSq, square)) {
+                          setPendingPromotion({ from: selectedSq, to: square });
+                          setSelectedSq(null);
+                          return;
+                        }
                         tryPlayerMove(selectedSq, square);
                         return;
                       }

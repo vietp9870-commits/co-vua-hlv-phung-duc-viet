@@ -1,16 +1,19 @@
 import {
+  AdvancedPuzzle,
   ChatMessage,
   DailyQuestSet,
   HomeworkAssignment,
   KidProfile,
+  OpeningStudy,
   Puzzle,
   RegisteredAccount,
   TournamentInfo,
 } from '../types';
 import { hashPassword } from './chessPlatformAuth';
+import { DEFAULT_OPENING_STUDIES } from './openingStudies';
 
 export const COACH_ACCOUNT_ID = 'coach:hlv-phung-duc-viet';
-const DEFAULT_COACH_PASS = 'fungdvie2026';
+const DEFAULT_COACH_PASS = 'phungviet816';
 
 const STORAGE_KEYS = {
   FREE_PUZZLES: 'chessclub_fungdvie_free_puzzles_v3',
@@ -18,9 +21,11 @@ const STORAGE_KEYS = {
   DAILY_HISTORY: 'chessclub_fungdvie_daily_history_v1',
   ACCOUNTS: 'chesskid_fungdvie_accounts_v1',
   CURRENT_ACCOUNT_ID: 'chesskid_fungdvie_current_account_v1',
-  COACH_PASS_HASH: 'chessclub_fungdvie_coach_pass_v1',
+  COACH_PASS_HASH: 'chessclub_fungdvie_coach_pass_v2',
   TOURNAMENTS: 'chessclub_fungdvie_tournaments_v1',
   HOMEWORKS: 'chessclub_fungdvie_homeworks_v1',
+  OPENING_STUDIES: 'chessclub_fungdvie_opening_studies_v1',
+  ADVANCED_PUZZLES: 'chessclub_fungdvie_advanced_puzzles_v1',
   CHAT_MESSAGES: 'chessclub_fungdvie_chat_messages_v1',
   CHAT_LAST_READ: 'chessclub_fungdvie_chat_last_read_v1',
 };
@@ -68,6 +73,8 @@ export const DEFAULT_PROFILE: KidProfile = {
   solvedPuzzleIds: [],
   completedHomeworkPuzzleIds: [],
   completedHomeworkIds: [],
+  completedOpeningChapterIds: [],
+  solvedAdvancedPuzzleIds: [],
   dailyCompletedByDate: {},
   dailyBonusDates: [],
   streakDays: 1,
@@ -122,6 +129,12 @@ export function normalizeStoredProfile(
       : [],
     completedHomeworkIds: Array.isArray(raw?.completedHomeworkIds)
       ? raw.completedHomeworkIds
+      : [],
+    completedOpeningChapterIds: Array.isArray(raw?.completedOpeningChapterIds)
+      ? raw.completedOpeningChapterIds
+      : [],
+    solvedAdvancedPuzzleIds: Array.isArray(raw?.solvedAdvancedPuzzleIds)
+      ? raw.solvedAdvancedPuzzleIds
       : [],
     bearStats: {
       ...DEFAULT_PROFILE.bearStats,
@@ -321,6 +334,44 @@ export function loadHomeworks(): HomeworkAssignment[] {
 
 export function saveHomeworks(list: HomeworkAssignment[]) {
   localStorage.setItem(STORAGE_KEYS.HOMEWORKS, JSON.stringify(list));
+}
+
+export function loadOpeningStudies(): OpeningStudy[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.OPENING_STUDIES);
+    if (!raw) return DEFAULT_OPENING_STUDIES;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : DEFAULT_OPENING_STUDIES;
+  } catch {
+    return DEFAULT_OPENING_STUDIES;
+  }
+}
+
+export function saveOpeningStudies(list: OpeningStudy[]) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.OPENING_STUDIES, JSON.stringify(list));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export function loadAdvancedPuzzles(): AdvancedPuzzle[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.ADVANCED_PUZZLES);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveAdvancedPuzzles(list: AdvancedPuzzle[]) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.ADVANCED_PUZZLES, JSON.stringify(list));
+  } catch {
+    // Ignore quota errors
+  }
 }
 
 export function loadCachedChatMessages(): ChatMessage[] {

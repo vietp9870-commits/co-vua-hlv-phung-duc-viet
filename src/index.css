@@ -23,7 +23,7 @@
   }
 
   .card-clean {
-    @apply bg-white/95 backdrop-blur-sm rounded-2xl border border-stone-200/90 shadow-sm;
+    @apply bg-white/95 rounded-2xl border border-stone-200/90 shadow-sm;
   }
 }
 

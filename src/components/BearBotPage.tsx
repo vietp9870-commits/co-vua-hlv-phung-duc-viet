@@ -30,6 +30,12 @@ import {
   TimeControlId,
   useStockfishEngine,
 } from '../utils/coachVietEngine';
+import {
+  extractPromotionChar,
+  isLegalPawnPromotion,
+  PendingPromotion,
+  PromotionPieceChar,
+} from '../utils/promotion';
 import { fireCelebrationConfetti, soundEngine } from '../utils/sound';
 
 interface BearBotPageProps {
@@ -429,6 +435,7 @@ export const BearBotPage: React.FC<BearBotPageProps> = ({ profile, onRecordBearG
 
   // Board UI
   const [selectedSq, setSelectedSq] = useState<Square | null>(null);
+  const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
   const [lastMoveSquares, setLastMoveSquares] = useState<{ from: string; to: string } | null>(null);
   const [aiThinking, setAiThinking] = useState(false);
 
@@ -478,6 +485,7 @@ export const BearBotPage: React.FC<BearBotPageProps> = ({ profile, onRecordBearG
       setGame(new Chess());
       setTimeoutResult(null);
       setSelectedSq(null);
+      setPendingPromotion(null);
       setLastMoveSquares(null);
       setAiThinking(false);
 
@@ -806,18 +814,23 @@ export const BearBotPage: React.FC<BearBotPageProps> = ({ profile, onRecordBearG
     selectedLevel.statsKey,
   ]);
 
-  const tryPlayerMove = (from: Square, to: Square): boolean => {
+  const tryPlayerMove = (
+    from: Square,
+    to: Square,
+    promotion: PromotionPieceChar = 'q'
+  ): boolean => {
     if (game.turn() !== playerColor || game.isGameOver() || timeoutResult !== null) {
       return false;
     }
     const next = safeCloneChess(game);
     try {
-      const mv = next.move({ from, to, promotion: 'q' });
+      const mv = next.move({ from, to, promotion });
       if (!mv) return false;
 
       deductElapsedForTurn(playerColor);
       setGame(next);
       setSelectedSq(null);
+      setPendingPromotion(null);
       setLastMoveSquares({ from: mv.from, to: mv.to });
       soundEngine.playMove(profile.soundEnabled);
 
@@ -839,6 +852,7 @@ export const BearBotPage: React.FC<BearBotPageProps> = ({ profile, onRecordBearG
     }
     setGame(next);
     setSelectedSq(null);
+    setPendingPromotion(null);
     setLastMoveSquares(null);
     appendMessage('Đã đi lại 1 lượt để bạn tính toán lại nước tốt hơn.', 'BLV Trận Đấu');
   };
@@ -1304,8 +1318,34 @@ export const BearBotPage: React.FC<BearBotPageProps> = ({ profile, onRecordBearG
                 position={game.fen()}
                 boardOrientation={playerColor === 'w' ? 'white' : 'black'}
                 arePiecesDraggable={!matchEnded && !aiThinking}
-                onPieceDrop={(sourceSq, targetSq) =>
-                  tryPlayerMove(sourceSq as Square, targetSq as Square)
+                promotionDialogVariant="modal"
+                showPromotionDialog={Boolean(pendingPromotion)}
+                promotionToSquare={pendingPromotion?.to ?? null}
+                onPromotionCheck={(sourceSq, targetSq) =>
+                  !matchEnded &&
+                  !aiThinking &&
+                  game.turn() === playerColor &&
+                  isLegalPawnPromotion(game, sourceSq as Square, targetSq as Square)
+                }
+                onPromotionPieceSelect={(piece) => {
+                  if (!piece) {
+                    setPendingPromotion(null);
+                    return false;
+                  }
+                  if (pendingPromotion) {
+                    const { from, to } = pendingPromotion;
+                    setPendingPromotion(null);
+                    tryPlayerMove(from, to, extractPromotionChar(piece));
+                    return false;
+                  }
+                  return true;
+                }}
+                onPieceDrop={(sourceSq, targetSq, piece) =>
+                  tryPlayerMove(
+                    sourceSq as Square,
+                    targetSq as Square,
+                    extractPromotionChar(piece)
+                  )
                 }
                 onSquareClick={(sq) => {
                   const square = sq as Square;
@@ -1316,6 +1356,11 @@ export const BearBotPage: React.FC<BearBotPageProps> = ({ profile, onRecordBearG
                       .moves({ square: selectedSq, verbose: true })
                       .some((m) => m.to === square);
                     if (isLegal) {
+                      if (isLegalPawnPromotion(game, selectedSq, square)) {
+                        setPendingPromotion({ from: selectedSq, to: square });
+                        setSelectedSq(null);
+                        return;
+                      }
                       tryPlayerMove(selectedSq, square);
                       return;
                     }

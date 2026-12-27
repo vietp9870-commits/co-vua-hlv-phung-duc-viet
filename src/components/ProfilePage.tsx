@@ -33,6 +33,8 @@ const MODE_LABELS: Record<string, string> = {
   daily: 'Nhiệm vụ ngày',
   practice: 'Luyện tập tự chọn',
   homework: 'Bài tập về nhà',
+  opening: 'Học khai cuộc',
+  advanced: 'Bài tập nâng cao',
 };
 
 function formatDateTimeVi(isoStr: string): string {
@@ -260,7 +262,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           <h2 className="text-base font-bold text-stone-900">
             Thống Kê Nhiệm Vụ & Luyện Tập
           </h2>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-3.5 rounded-xl bg-wood-50 border border-stone-200">
               <div className="text-xs text-stone-500">Nhiệm vụ hôm nay</div>
               <div className="text-xl font-bold text-stone-900 mt-1">
@@ -271,6 +273,12 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               <div className="text-xs text-stone-500">Tổng nhiệm vụ</div>
               <div className="text-xl font-bold text-stone-900 mt-1">
                 {totalDailyQuestsEver}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-wood-50 border border-stone-200">
+              <div className="text-xs text-stone-500">Bài nâng cao (+10★)</div>
+              <div className="text-xl font-bold text-wood-700 mt-1">
+                {profile.solvedAdvancedPuzzleIds.length}
               </div>
             </div>
             <div className="p-3.5 rounded-xl bg-wood-50 border border-stone-200">

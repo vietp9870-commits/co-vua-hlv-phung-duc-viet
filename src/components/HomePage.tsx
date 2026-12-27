@@ -3,7 +3,9 @@ import {
   ArrowRight,
   BookOpen,
   CalendarCheck,
+  Compass,
   Cpu,
+  Crown,
   ExternalLink,
   Flame,
   MessageSquare,
@@ -13,9 +15,11 @@ import {
   Trophy,
 } from 'lucide-react';
 import {
+  AdvancedPuzzle,
   DailyQuestSet,
   HomeworkAssignment,
   KidProfile,
+  OpeningStudy,
   RegisteredAccount,
   TabId,
   TournamentInfo,
@@ -28,6 +32,8 @@ interface HomePageProps {
   dailyQuestSet: DailyQuestSet | null;
   tournaments: TournamentInfo[];
   homeworks: HomeworkAssignment[];
+  openingStudies: OpeningStudy[];
+  advancedPuzzles: AdvancedPuzzle[];
   onNavigate: (tab: TabId) => void;
 }
 
@@ -38,6 +44,8 @@ export const HomePage: React.FC<HomePageProps> = ({
   dailyQuestSet,
   tournaments,
   homeworks,
+  openingStudies,
+  advancedPuzzles,
   onNavigate,
 }) => {
   const isCoach = currentAccount.role === 'coach';
@@ -102,10 +110,26 @@ export const HomePage: React.FC<HomePageProps> = ({
               )}
 
               <button
-                onClick={() => onNavigate('homework')}
+                onClick={() => onNavigate('advanced')}
+                className="bg-wood-600 hover:bg-wood-700 text-white font-semibold rounded-xl px-5 py-3 text-sm sm:text-base flex items-center gap-2 transition-colors"
+              >
+                <Crown className="w-4 h-4 text-wood-100" />
+                <span>Bài tập nâng cao (+10★)</span>
+              </button>
+
+              <button
+                onClick={() => onNavigate('openings')}
                 className="bg-white hover:bg-wood-50 text-stone-900 font-semibold rounded-xl px-5 py-3 text-sm sm:text-base flex items-center gap-2 transition-colors"
               >
-                <BookOpen className="w-4 h-4 text-wood-700" />
+                <Compass className="w-4 h-4 text-wood-700" />
+                <span>Học khai cuộc ({openingStudies.length})</span>
+              </button>
+
+              <button
+                onClick={() => onNavigate('homework')}
+                className="bg-stone-800 hover:bg-stone-700 text-white border border-stone-700 font-semibold rounded-xl px-5 py-3 text-sm sm:text-base flex items-center gap-2 transition-colors"
+              >
+                <BookOpen className="w-4 h-4 text-wood-300" />
                 <span>Bài tập về nhà ({homeworks.length})</span>
               </button>
 
@@ -178,7 +202,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       </section>
 
       {/* THE CORE PILLARS */}
-      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {/* 1. NHIỆM VỤ HÀNG NGÀY */}
         <button
           type="button"
@@ -310,6 +334,75 @@ export const HomePage: React.FC<HomePageProps> = ({
             </span>
           </div>
         </button>
+
+        {/* 5. HỌC KHAI CUỘC */}
+        <button
+          type="button"
+          onClick={() => onNavigate('openings')}
+          className="card-clean p-6 text-left hover:border-wood-500 hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-5 group"
+        >
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="w-11 h-11 rounded-xl bg-wood-700 text-white flex items-center justify-center">
+                <Compass className="w-5 h-5" />
+              </div>
+              <span className="px-2.5 py-0.5 rounded-md bg-wood-50 border border-wood-200 text-wood-800 text-xs font-semibold">
+                HLV biên soạn
+              </span>
+            </div>
+            <h2 className="text-lg font-bold text-stone-900">
+              5. Học Khai Cuộc
+            </h2>
+            <p className="text-sm text-stone-600 leading-relaxed">
+              Các hệ thống khai cuộc và phân tích từng chương do HLV Phùng Đức Việt biên soạn.
+            </p>
+          </div>
+
+          <div className="pt-3 border-t border-stone-100 flex items-center justify-between text-xs font-bold">
+            <span className="text-stone-500">
+              Hiện có: {openingStudies.length} khai cuộc
+            </span>
+            <span className="text-stone-900 flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
+              <span>Vào học</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </span>
+          </div>
+        </button>
+
+        {/* 6. BÀI TẬP NÂNG CAO (+10 SAO) */}
+        <button
+          type="button"
+          onClick={() => onNavigate('advanced')}
+          className="card-clean p-6 text-left hover:border-wood-500 hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-5 group"
+        >
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="w-11 h-11 rounded-xl bg-stone-900 text-wood-300 flex items-center justify-center">
+                <Crown className="w-5 h-5" />
+              </div>
+              <span className="px-2.5 py-0.5 rounded-md bg-wood-600 text-white text-xs font-bold">
+                +10 Sao / bài
+              </span>
+            </div>
+            <h2 className="text-lg font-bold text-stone-900">
+              6. Bài Tập Nâng Cao
+            </h2>
+            <p className="text-sm text-stone-600 leading-relaxed">
+              Các thế cờ tính toán nâng cao từ Lichess do HLV tuyển chọn — giải đúng được cộng ngay +10 Sao!
+            </p>
+          </div>
+
+          <div className="pt-3 border-t border-stone-100 flex items-center justify-between text-xs font-bold">
+            <span className="text-wood-700">
+              Đã giải: {profile.solvedAdvancedPuzzleIds.length}/{advancedPuzzles.length} bài (+
+              {profile.solvedAdvancedPuzzleIds.length * 10} Sao)
+            </span>
+            <span className="text-stone-900 flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
+              <span>Chinh phục</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </span>
+          </div>
+        </button>
       </section>
 
       {/* TOURNAMENT ANNOUNCEMENTS UPDATED BY COACH */}
@@ -418,7 +511,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 Bảng Xếp Hạng Đua Top Sao
               </h2>
               <p className="text-xs text-stone-500">
-                Điểm Sao tích lũy từ 5 bài Nhiệm vụ hàng ngày và Luyện tập tự chọn (+1 Sao/bài)
+                Điểm Sao tích lũy từ Nhiệm vụ hàng ngày, Bài tập nâng cao (+10 Sao/bài) và Luyện tập tự chọn (+1 Sao/bài)
               </p>
             </div>
           </div>

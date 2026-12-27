@@ -22,6 +22,12 @@ import {
   TabId,
 } from '../types';
 import { THEME_LABELS_VI } from '../utils/lichessPuzzles';
+import {
+  extractPromotionChar,
+  isLegalPawnPromotion,
+  PendingPromotion,
+  PromotionPieceChar,
+} from '../utils/promotion';
 import { fireCelebrationConfetti, soundEngine } from '../utils/sound';
 import { getSecondsUntilNextMidnight } from '../utils/storage';
 
@@ -140,6 +146,7 @@ export const DailyQuestsPage: React.FC<DailyQuestsPageProps> = ({
   const [orientation, setOrientation] = useState<'white' | 'black'>('white');
   const [stepIdx, setStepIdx] = useState(0);
   const [selectedSq, setSelectedSq] = useState<Square | null>(null);
+  const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
   const [lastMoveSquares, setLastMoveSquares] = useState<{ from: string; to: string } | null>(null);
   const [hintSquare, setHintSquare] = useState<string | null>(null);
   const [showHintText, setShowHintText] = useState(false);
@@ -162,6 +169,7 @@ export const DailyQuestsPage: React.FC<DailyQuestsPageProps> = ({
     }
     setStepIdx(0);
     setSelectedSq(null);
+    setPendingPromotion(null);
     setLastMoveSquares(activePuzzle.lastOpponentMove || null);
     setHintSquare(null);
     setShowHintText(false);
@@ -199,7 +207,11 @@ export const DailyQuestsPage: React.FC<DailyQuestsPageProps> = ({
     }
   };
 
-  const tryMove = (from: Square, to: Square): boolean => {
+  const tryMove = (
+    from: Square,
+    to: Square,
+    promotion: PromotionPieceChar = 'q'
+  ): boolean => {
     if (
       !activePuzzle ||
       !activeQuest ||
@@ -215,7 +227,7 @@ export const DailyQuestsPage: React.FC<DailyQuestsPageProps> = ({
 
     let played;
     try {
-      played = chess.move({ from, to, promotion: 'q' });
+      played = chess.move({ from, to, promotion });
     } catch {
       played = null;
     }
@@ -223,7 +235,8 @@ export const DailyQuestsPage: React.FC<DailyQuestsPageProps> = ({
 
     const expected = activePuzzle.solutionMoves[stepIdx] || '';
     const isExactSan = normalizeMoveStr(played.san) === normalizeMoveStr(expected);
-    const isExactUci = `${played.from}${played.to}` === expected.toLowerCase().trim().slice(0, 4);
+    const playedUci = `${played.from}${played.to}${played.promotion || ''}`;
+    const isExactUci = playedUci === expected.toLowerCase().trim();
     const isFinalStepAlternateMate =
       stepIdx === activePuzzle.solutionMoves.length - 1 && chess.isCheckmate();
 
@@ -721,8 +734,39 @@ export const DailyQuestsPage: React.FC<DailyQuestsPageProps> = ({
                           !isCurrentQuestAlreadyCompleted &&
                           !isDailyLimitReached
                         }
-                        onPieceDrop={(sourceSq, targetSq) =>
-                          tryMove(sourceSq as Square, targetSq as Square)
+                        promotionDialogVariant="modal"
+                        showPromotionDialog={Boolean(pendingPromotion)}
+                        promotionToSquare={pendingPromotion?.to ?? null}
+                        onPromotionCheck={(sourceSq, targetSq) =>
+                          statusState !== 'solved' &&
+                          !waitingOpponent &&
+                          !isCurrentQuestAlreadyCompleted &&
+                          !isDailyLimitReached &&
+                          isLegalPawnPromotion(
+                            gameRef.current,
+                            sourceSq as Square,
+                            targetSq as Square
+                          )
+                        }
+                        onPromotionPieceSelect={(piece) => {
+                          if (!piece) {
+                            setPendingPromotion(null);
+                            return false;
+                          }
+                          if (pendingPromotion) {
+                            const { from, to } = pendingPromotion;
+                            setPendingPromotion(null);
+                            tryMove(from, to, extractPromotionChar(piece));
+                            return false;
+                          }
+                          return true;
+                        }}
+                        onPieceDrop={(sourceSq, targetSq, piece) =>
+                          tryMove(
+                            sourceSq as Square,
+                            targetSq as Square,
+                            extractPromotionChar(piece)
+                          )
                         }
                         onSquareClick={(sq) => {
                           const square = sq as Square;
@@ -740,6 +784,11 @@ export const DailyQuestsPage: React.FC<DailyQuestsPageProps> = ({
                               .moves({ square: selectedSq, verbose: true })
                               .some((m) => m.to === square);
                             if (legal) {
+                              if (isLegalPawnPromotion(gameRef.current, selectedSq, square)) {
+                                setPendingPromotion({ from: selectedSq, to: square });
+                                setSelectedSq(null);
+                                return;
+                              }
                               tryMove(selectedSq, square);
                               return;
                             }

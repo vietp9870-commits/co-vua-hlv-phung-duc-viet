@@ -1,28 +1,33 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MessageSquare } from 'lucide-react';
+import { AdvancedPracticePage } from './components/AdvancedPracticePage';
 import { AuthGatePage } from './components/AuthGatePage';
 import { BearBotPage } from './components/BearBotPage';
 import { ChatPage } from './components/ChatPage';
-import { CoachAdminPage } from './components/CoachAdminPage';
+import { CoachAdminPage, CoachSection } from './components/CoachAdminPage';
 import { DailyQuestsPage } from './components/DailyQuestsPage';
 import { HomePage } from './components/HomePage';
 import { HomeworkPage } from './components/HomeworkPage';
 import { Navbar } from './components/Navbar';
+import { OpeningPage } from './components/OpeningPage';
 import { PracticePage } from './components/PracticePage';
 import { ProfilePage } from './components/ProfilePage';
 import { FALLBACK_PUZZLES } from './data/mockData';
 import {
+  AdvancedPuzzle,
   BearLevel,
   ChatMessage,
   DailyQuestItem,
   DailyQuestSet,
   HomeworkAssignment,
   KidProfile,
+  OpeningStudy,
   Puzzle,
   RegisteredAccount,
   TabId,
   TournamentInfo,
 } from './types';
+import { ADVANCED_PUZZLE_STARS } from './utils/advancedPuzzles';
 import {
   fetchDailyQuestsForDate,
   fetchLichessPuzzleBatch,
@@ -33,23 +38,27 @@ import {
   DEFAULT_PROFILE,
   getTodayStr,
   loadAccounts,
+  loadAdvancedPuzzles,
   loadCachedChatMessages,
   loadCachedDailyQuestSet,
   loadCurrentAccountId,
   loadFreePuzzles,
   loadHomeworks,
   loadLastReadChatId,
+  loadOpeningStudies,
   loadTournaments,
   loadUsedDailyPuzzleHistory,
   normalizeStoredProfile,
   sanitizeDisplayName,
   saveAccounts,
+  saveAdvancedPuzzles,
   saveCachedChatMessages,
   saveCachedDailyQuestSet,
   saveCurrentAccountId,
   saveFreePuzzles,
   saveHomeworks,
   saveLastReadChatId,
+  saveOpeningStudies,
   saveTournaments,
   saveUsedDailyPuzzleHistory,
 } from './utils/storage';
@@ -59,15 +68,19 @@ import {
   deleteChatMessageFromDb,
   deleteHomeworkFromDb,
   deleteTournamentFromDb,
+  fetchAdvancedPuzzlesFromDb,
   fetchAllAccountsFromDb,
   fetchChatMessagesFromDb,
   fetchDailyQuestSetFromDb,
   fetchHomeworksFromDb,
+  fetchOpeningStudiesFromDb,
   fetchRecentDailyPuzzleIdsFromDb,
   fetchTournamentsFromDb,
   insertHomeworkInDb,
   recordSolveHistoryInDb,
+  saveAdvancedPuzzlesToDb,
   saveDailyQuestSetToDb,
+  saveOpeningStudiesToDb,
   sendChatMessageInDb,
   subscribeToChatMessages,
   updateAccountDisplayNameInDb,
@@ -78,6 +91,7 @@ import {
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabId>('home');
   const [practiceMenuNonce, setPracticeMenuNonce] = useState(0);
+  const [coachInitialSection, setCoachInitialSection] = useState<CoachSection>('accounts');
 
   // Reactive calendar date (auto-detects midnight roll-over to rotate Daily Quests)
   const [todayStr, setTodayStr] = useState<string>(() => getTodayStr());
@@ -103,9 +117,20 @@ export const App: React.FC = () => {
     () => (loadCurrentAccountId() === COACH_ACCOUNT_ID ? buildCoachSessionAccount() : null)
   );
 
-  // Coach-managed Tournaments & Homework Assignments (synced with Supabase)
+  // Coach-managed Tournaments, Homeworks & Opening Studies (synced with Supabase)
   const [tournaments, setTournaments] = useState<TournamentInfo[]>(() => loadTournaments());
   const [homeworks, setHomeworks] = useState<HomeworkAssignment[]>(() => loadHomeworks());
+  const [openingStudies, setOpeningStudies] = useState<OpeningStudy[]>(() =>
+    loadOpeningStudies()
+  );
+  const openingStudiesRef = useRef<OpeningStudy[]>(openingStudies);
+  const savingOpeningCountRef = useRef(0);
+
+  const [advancedPuzzles, setAdvancedPuzzles] = useState<AdvancedPuzzle[]>(() =>
+    loadAdvancedPuzzles()
+  );
+  const advancedPuzzlesRef = useRef<AdvancedPuzzle[]>(advancedPuzzles);
+  const savingAdvancedCountRef = useRef(0);
 
   // Real-time Club Chat Messages (synced via Supabase Realtime)
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() =>
@@ -130,12 +155,20 @@ export const App: React.FC = () => {
   const [stepsPuzzles, setStepsPuzzles] = useState<Puzzle[]>([]);
   const [loadingFreePuzzles, setLoadingFreePuzzles] = useState(false);
 
-  // Sync Accounts, Tournaments, and Homeworks from Supabase
+  // Sync Accounts, Tournaments, Homeworks, Opening Studies, and Advanced Puzzles from Supabase
   const syncAllFromSupabase = useCallback(async (migrateLocal = false) => {
-    const [remoteAccounts, remoteTours, remoteHws] = await Promise.all([
+    const [
+      remoteAccounts,
+      remoteTours,
+      remoteHws,
+      remoteOpenings,
+      remoteAdvanced,
+    ] = await Promise.all([
       fetchAllAccountsFromDb(),
       fetchTournamentsFromDb(),
       fetchHomeworksFromDb(),
+      fetchOpeningStudiesFromDb(),
+      fetchAdvancedPuzzlesFromDb(),
     ]);
 
     if (remoteAccounts) {
@@ -163,6 +196,34 @@ export const App: React.FC = () => {
     if (remoteHws) {
       setHomeworks(remoteHws);
       saveHomeworks(remoteHws);
+    }
+
+    if (remoteOpenings !== null) {
+      if (savingOpeningCountRef.current === 0) {
+        openingStudiesRef.current = remoteOpenings;
+        setOpeningStudies(remoteOpenings);
+        saveOpeningStudies(remoteOpenings);
+      }
+    } else if (migrateLocal) {
+      const seeded = loadOpeningStudies();
+      openingStudiesRef.current = seeded;
+      if (seeded.length > 0) {
+        void saveOpeningStudiesToDb(seeded);
+      }
+    }
+
+    if (remoteAdvanced !== null) {
+      if (savingAdvancedCountRef.current === 0) {
+        advancedPuzzlesRef.current = remoteAdvanced;
+        setAdvancedPuzzles(remoteAdvanced);
+        saveAdvancedPuzzles(remoteAdvanced);
+      }
+    } else if (migrateLocal) {
+      const localAdv = loadAdvancedPuzzles();
+      advancedPuzzlesRef.current = localAdv;
+      if (localAdv.length > 0) {
+        void saveAdvancedPuzzlesToDb(localAdv);
+      }
     }
   }, []);
 
@@ -802,6 +863,130 @@ export const App: React.FC = () => {
     });
   };
 
+  /**
+   * Advanced Exercises (+10 Stars per unique solved puzzle) — synced to Supabase.
+   */
+  const handleSolveAdvancedPuzzle = (puzzle: AdvancedPuzzle) => {
+    if (!currentAccount) return;
+    const today = getTodayStr();
+    const isFirstSolve = !currentAccount.profile.solvedAdvancedPuzzleIds.includes(
+      puzzle.id
+    );
+
+    updateCurrentAccountAndSync((acc) => {
+      const prev = acc.profile;
+      const alreadySolved = prev.solvedAdvancedPuzzleIds.includes(puzzle.id);
+      const streak = computeUpdatedStreak(prev.streakDays, prev.lastActiveDate, today);
+      const nextSolved = alreadySolved
+        ? prev.solvedAdvancedPuzzleIds
+        : [...prev.solvedAdvancedPuzzleIds, puzzle.id];
+
+      return {
+        ...acc,
+        profile: {
+          ...prev,
+          totalStars: alreadySolved
+            ? prev.totalStars
+            : prev.totalStars + ADVANCED_PUZZLE_STARS,
+          solvedAdvancedPuzzleIds: nextSolved,
+          streakDays: streak.streakDays,
+          lastActiveDate: streak.lastActiveDate,
+        },
+      };
+    });
+
+    if (isFirstSolve && currentAccount.id !== COACH_ACCOUNT_ID) {
+      void recordSolveHistoryInDb({
+        accountId: currentAccount.id,
+        puzzleId: puzzle.id,
+        puzzleTitle: puzzle.title,
+        mode: 'advanced',
+        topic: puzzle.groupTitle || 'Bài tập nâng cao',
+        starsEarned: ADVANCED_PUZZLE_STARS,
+      });
+    }
+  };
+
+  const handleAddAdvancedPuzzles = async (incoming: AdvancedPuzzle[]) => {
+    if (incoming.length === 0) return;
+    const prev = advancedPuzzlesRef.current;
+    const incomingMap = new Map(incoming.map((p) => [p.id, p]));
+    const updatedExisting = prev.map((p) => incomingMap.get(p.id) || p);
+    const brandNew = incoming.filter((p) => !prev.some((ex) => ex.id === p.id));
+    const nextList = [...brandNew, ...updatedExisting];
+
+    advancedPuzzlesRef.current = nextList;
+    setAdvancedPuzzles(nextList);
+    saveAdvancedPuzzles(nextList);
+
+    savingAdvancedCountRef.current += 1;
+    try {
+      await saveAdvancedPuzzlesToDb(nextList);
+    } finally {
+      savingAdvancedCountRef.current -= 1;
+    }
+  };
+
+  const handleDeleteAdvancedPuzzle = async (puzzleId: string) => {
+    const nextList = advancedPuzzlesRef.current.filter((p) => p.id !== puzzleId);
+    advancedPuzzlesRef.current = nextList;
+    setAdvancedPuzzles(nextList);
+    saveAdvancedPuzzles(nextList);
+
+    savingAdvancedCountRef.current += 1;
+    try {
+      await saveAdvancedPuzzlesToDb(nextList);
+    } finally {
+      savingAdvancedCountRef.current -= 1;
+    }
+  };
+
+  const handleClearAllAdvancedPuzzles = async () => {
+    advancedPuzzlesRef.current = [];
+    setAdvancedPuzzles([]);
+    saveAdvancedPuzzles([]);
+
+    savingAdvancedCountRef.current += 1;
+    try {
+      await saveAdvancedPuzzlesToDb([]);
+    } finally {
+      savingAdvancedCountRef.current -= 1;
+    }
+  };
+
+  const handleUpsertOpeningStudy = async (study: OpeningStudy) => {
+    const prev = openingStudiesRef.current;
+    const exists = prev.some((s) => s.id === study.id);
+    const nextList = exists
+      ? prev.map((s) => (s.id === study.id ? study : s))
+      : [study, ...prev];
+
+    openingStudiesRef.current = nextList;
+    setOpeningStudies(nextList);
+    saveOpeningStudies(nextList);
+
+    savingOpeningCountRef.current += 1;
+    try {
+      await saveOpeningStudiesToDb(nextList);
+    } finally {
+      savingOpeningCountRef.current -= 1;
+    }
+  };
+
+  const handleDeleteOpeningStudy = async (studyId: string) => {
+    const nextList = openingStudiesRef.current.filter((s) => s.id !== studyId);
+    openingStudiesRef.current = nextList;
+    setOpeningStudies(nextList);
+    saveOpeningStudies(nextList);
+
+    savingOpeningCountRef.current += 1;
+    try {
+      await saveOpeningStudiesToDb(nextList);
+    } finally {
+      savingOpeningCountRef.current -= 1;
+    }
+  };
+
   const handleResetProgress = () => {
     if (!currentAccount) return;
     const reset: KidProfile = {
@@ -828,10 +1013,19 @@ export const App: React.FC = () => {
   const isCoach = currentAccount.role === 'coach';
 
   const navigateToTab = (tab: TabId) => {
+    if (tab === 'coach') {
+      setCoachInitialSection('accounts');
+    }
     setActiveTab(tab);
     if (tab === 'practice') {
       setPracticeMenuNonce((n) => n + 1);
     }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openCoachSection = (sec: CoachSection) => {
+    setCoachInitialSection(sec);
+    setActiveTab('coach');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -843,6 +1037,7 @@ export const App: React.FC = () => {
         account={currentAccount}
         profile={profile}
         homeworkCount={homeworks.length}
+        advancedCount={advancedPuzzles.length}
         chatUnreadCount={unreadChatCount}
         onToggleSound={() =>
           updateProfileState({ ...profile, soundEnabled: !profile.soundEnabled })
@@ -859,7 +1054,31 @@ export const App: React.FC = () => {
             dailyQuestSet={dailyQuestSet}
             tournaments={tournaments}
             homeworks={homeworks}
+            openingStudies={openingStudies}
+            advancedPuzzles={advancedPuzzles}
             onNavigate={navigateToTab}
+          />
+        )}
+
+        {activeTab === 'advanced' && (
+          <AdvancedPracticePage
+            puzzles={advancedPuzzles}
+            profile={profile}
+            isCoach={isCoach}
+            onSolveAdvancedPuzzle={handleSolveAdvancedPuzzle}
+            onAddAdvancedPuzzles={handleAddAdvancedPuzzles}
+            onDeleteAdvancedPuzzle={handleDeleteAdvancedPuzzle}
+            onClearAllAdvancedPuzzles={handleClearAllAdvancedPuzzles}
+          />
+        )}
+
+        {activeTab === 'openings' && (
+          <OpeningPage
+            studies={openingStudies}
+            profile={profile}
+            isCoach={isCoach}
+            onUpsertStudy={handleUpsertOpeningStudy}
+            onDeleteStudy={handleDeleteOpeningStudy}
           />
         )}
 
@@ -882,7 +1101,7 @@ export const App: React.FC = () => {
             isCoach={isCoach}
             onSolveHomeworkPuzzle={handleSolveHomeworkPuzzle}
             onMarkHomeworkDone={handleMarkHomeworkDone}
-            onOpenCoachUpload={() => navigateToTab('coach')}
+            onOpenCoachUpload={() => openCoachSection('homeworks')}
           />
         )}
 
@@ -922,6 +1141,8 @@ export const App: React.FC = () => {
             accounts={accounts}
             tournaments={tournaments}
             homeworks={homeworks}
+            openingStudies={openingStudies}
+            initialSection={coachInitialSection}
             todayStr={todayStr}
             onRenameAccount={handleRenameStudentAccount}
             onDeleteAccount={handleDeleteStudentAccount}
@@ -929,6 +1150,8 @@ export const App: React.FC = () => {
             onDeleteTournament={handleDeleteTournament}
             onPublishHomework={handlePublishHomework}
             onDeleteHomework={handleDeleteHomework}
+            onUpsertOpeningStudy={handleUpsertOpeningStudy}
+            onDeleteOpeningStudy={handleDeleteOpeningStudy}
           />
         )}
 

@@ -1,13 +1,16 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Chess, Square } from 'chess.js';
 import {
   BookOpen,
   CheckCircle2,
+  Compass,
   Edit3,
   ExternalLink,
   FileText,
   KeyRound,
+  Loader2,
   Plus,
+  RefreshCw,
   Search,
   ShieldCheck,
   Star,
@@ -18,12 +21,17 @@ import {
 } from 'lucide-react';
 import {
   HomeworkAssignment,
+  OpeningStudy,
   Puzzle,
   RegisteredAccount,
   SolveHistoryEntry,
   TournamentInfo,
   TournamentStatus,
 } from '../types';
+import {
+  fetchLichessStudyFromUrl,
+  parseOpeningStudyFromPgn,
+} from '../utils/openingStudies';
 import { deleteHomeworkPdfBlob, saveHomeworkPdfBlob } from '../utils/pdfStore';
 import {
   fetchSolveHistoryForAccount,
@@ -32,10 +40,14 @@ import {
   verifyCoachPasswordOnline,
 } from '../utils/supabaseDb';
 
+export type CoachSection = 'accounts' | 'openings' | 'tournaments' | 'homeworks' | 'security';
+
 interface CoachAdminPageProps {
   accounts: RegisteredAccount[];
   tournaments: TournamentInfo[];
   homeworks: HomeworkAssignment[];
+  openingStudies: OpeningStudy[];
+  initialSection?: CoachSection;
   todayStr: string;
   onRenameAccount: (accountId: string, newName: string) => Promise<void> | void;
   onDeleteAccount: (accountId: string) => Promise<void> | void;
@@ -43,9 +55,9 @@ interface CoachAdminPageProps {
   onDeleteTournament: (id: string) => Promise<void> | void;
   onPublishHomework: (hw: HomeworkAssignment) => Promise<void> | void;
   onDeleteHomework: (hw: HomeworkAssignment) => Promise<void> | void;
+  onUpsertOpeningStudy: (study: OpeningStudy) => Promise<void> | void;
+  onDeleteOpeningStudy: (studyId: string) => Promise<void> | void;
 }
-
-type CoachSection = 'accounts' | 'tournaments' | 'homeworks' | 'security';
 
 const PIECE_NAME_VI: Record<string, string> = {
   p: 'quân Tốt',
@@ -211,6 +223,8 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
   accounts,
   tournaments,
   homeworks,
+  openingStudies,
+  initialSection = 'accounts',
   todayStr,
   onRenameAccount,
   onDeleteAccount,
@@ -218,8 +232,14 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
   onDeleteTournament,
   onPublishHomework,
   onDeleteHomework,
+  onUpsertOpeningStudy,
+  onDeleteOpeningStudy,
 }) => {
-  const [section, setSection] = useState<CoachSection>('accounts');
+  const [section, setSection] = useState<CoachSection>(initialSection);
+
+  useEffect(() => {
+    setSection(initialSection);
+  }, [initialSection]);
 
   // 1. Account Management State
   const [accountQuery, setAccountQuery] = useState('');
@@ -478,7 +498,110 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
     setConfirmDeleteHwId(null);
   };
 
-  // 4. Coach Password Change State
+  // 4. Opening Study Importer State (Lichess Study Link / PGN)
+  const [studyUrlInput, setStudyUrlInput] = useState('');
+  const [studyTitleInput, setStudyTitleInput] = useState('');
+  const [studyDescInput, setStudyDescInput] = useState('');
+  const [studyApiToken, setStudyApiToken] = useState('');
+  const [importingStudy, setImportingStudy] = useState(false);
+  const [syncingStudyId, setSyncingStudyId] = useState<string | null>(null);
+  const [studyError, setStudyError] = useState('');
+  const [studySuccess, setStudySuccess] = useState('');
+  const [confirmDeleteStudyId, setConfirmDeleteStudyId] = useState<string | null>(null);
+
+  const handleImportLichessStudy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStudyError('');
+    setStudySuccess('');
+
+    if (!studyUrlInput.trim()) {
+      setStudyError('Vui lòng dán đường link Lichess Study (VD: https://lichess.org/study/mBnohmxm).');
+      return;
+    }
+
+    setImportingStudy(true);
+    const res = await fetchLichessStudyFromUrl({
+      urlOrId: studyUrlInput.trim(),
+      customTitle: studyTitleInput.trim() || undefined,
+      customDescription: studyDescInput.trim() || undefined,
+      apiToken: studyApiToken.trim() || undefined,
+    });
+    setImportingStudy(false);
+
+    if (!res.ok) {
+      setStudyError(res.error);
+      return;
+    }
+
+    await onUpsertOpeningStudy(res.study);
+    setStudyUrlInput('');
+    setStudyTitleInput('');
+    setStudyDescInput('');
+    setStudySuccess(
+      `Đã nhập thành công "${res.study.title}" (${res.study.chapters.length} chương) lên hệ thống!`
+    );
+    setTimeout(() => setStudySuccess(''), 5000);
+  };
+
+  const handleUploadOpeningPgnFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    setStudyError('');
+    setStudySuccess('');
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const pgnText = await file.text();
+      const parsed = parseOpeningStudyFromPgn({
+        pgnText,
+        customTitle: studyTitleInput.trim() || file.name.replace(/\.pgn$/i, ''),
+        customDescription: studyDescInput.trim() || undefined,
+      });
+
+      if (!parsed) {
+        setStudyError('File PGN không chứa chương khai cuộc hợp lệ.');
+      } else {
+        await onUpsertOpeningStudy(parsed);
+        setStudyTitleInput('');
+        setStudyDescInput('');
+        setStudySuccess(
+          `Đã tải lên chuyên đề "${parsed.title}" (${parsed.chapters.length} chương) từ file PGN!`
+        );
+        setTimeout(() => setStudySuccess(''), 5000);
+      }
+    } catch {
+      setStudyError('Không thể đọc file PGN.');
+    }
+    e.target.value = '';
+  };
+
+  const handleResyncStudyFromLichess = async (study: OpeningStudy) => {
+    if (!study.lichessStudyId && !study.lichessUrl) return;
+    setStudyError('');
+    setStudySuccess('');
+    setSyncingStudyId(study.id);
+
+    const res = await fetchLichessStudyFromUrl({
+      urlOrId: study.lichessUrl || study.lichessStudyId || '',
+      customTitle: study.title,
+      customDescription: study.description,
+      apiToken: studyApiToken.trim() || undefined,
+      existingStudyId: study.id,
+    });
+    setSyncingStudyId(null);
+
+    if (!res.ok) {
+      setStudyError(res.error);
+      return;
+    }
+
+    await onUpsertOpeningStudy(res.study);
+    setStudySuccess(
+      `Đã đồng bộ mới nhất "${res.study.title}" (${res.study.chapters.length} chương) từ Lichess!`
+    );
+    setTimeout(() => setStudySuccess(''), 4500);
+  };
+
+  // 5. Coach Password Change State
   const [oldCoachPass, setOldCoachPass] = useState('');
   const [newCoachPass, setNewCoachPass] = useState('');
   const [confirmCoachPass, setConfirmCoachPass] = useState('');
@@ -524,12 +647,16 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
             </p>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5 shrink-0">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">
             <div className="px-3.5 py-2 rounded-xl bg-stone-800 border border-stone-700 text-xs">
               <span className="text-stone-400 block">Học viên</span>
               <span className="text-base font-bold text-white">
                 {accounts.filter((a) => a.role !== 'coach').length}
               </span>
+            </div>
+            <div className="px-3.5 py-2 rounded-xl bg-stone-800 border border-stone-700 text-xs">
+              <span className="text-stone-400 block">Khai cuộc</span>
+              <span className="text-base font-bold text-wood-300">{openingStudies.length}</span>
             </div>
             <div className="px-3.5 py-2 rounded-xl bg-stone-800 border border-stone-700 text-xs">
               <span className="text-stone-400 block">Giải đấu</span>
@@ -555,6 +682,19 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
           >
             <Users className="w-4 h-4" />
             <span>Quản lý tài khoản</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSection('openings')}
+            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-colors ${
+              section === 'openings'
+                ? 'bg-wood-600 text-white'
+                : 'bg-stone-800 text-stone-300 hover:bg-stone-700'
+            }`}
+          >
+            <Compass className="w-4 h-4" />
+            <span>Quản lý Khai cuộc (Lichess Study)</span>
           </button>
 
           <button
@@ -720,6 +860,7 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
                             {acc.profile.totalStars} Sao
                           </span>
                           <span>• Nhiệm vụ hôm nay: {doneToday}/5</span>
+                          <span>• Bài nâng cao: {acc.profile.solvedAdvancedPuzzleIds.length} (+{acc.profile.solvedAdvancedPuzzleIds.length * 10} Sao)</span>
                           <span>• Bài tự chọn: {acc.profile.solvedPuzzleIds.length} (+{acc.profile.solvedPuzzleIds.length} Sao)</span>
                           <span>• Bài về nhà đã làm: {hwSolvedCount}</span>
                         </div>
@@ -803,7 +944,19 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
                       className="px-3 py-2 rounded-lg bg-white border border-stone-200 flex items-center justify-between gap-2 text-xs"
                     >
                       <span className="font-medium text-stone-800 truncate">
-                        <strong>[{h.mode === 'daily' ? 'Nhiệm vụ ngày' : h.mode === 'homework' ? 'Bài về nhà' : 'Tự chọn'}]</strong>{' '}
+                        <strong>
+                          [
+                          {h.mode === 'daily'
+                            ? 'Nhiệm vụ ngày'
+                            : h.mode === 'homework'
+                            ? 'Bài về nhà'
+                            : h.mode === 'advanced'
+                            ? 'Bài nâng cao'
+                            : h.mode === 'opening'
+                            ? 'Khai cuộc'
+                            : 'Tự chọn'}
+                          ]
+                        </strong>{' '}
                         {h.puzzleTitle}
                       </span>
                       <span className="text-stone-500 shrink-0">
@@ -817,6 +970,248 @@ export const CoachAdminPage: React.FC<CoachAdminPageProps> = ({
             </div>
           )}
         </section>
+      )}
+
+      {/* ================================================================= */}
+      {/* 1B. QUẢN LÝ KHAI CUỘC TỪ LINK LICHESS STUDY / PGN */}
+      {/* ================================================================= */}
+      {section === 'openings' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form
+            onSubmit={(e) => {
+              void handleImportLichessStudy(e);
+            }}
+            className="lg:col-span-5 card-clean p-6 space-y-4"
+          >
+            <div className="space-y-1">
+              <h2 className="text-lg font-bold text-stone-900">
+                Nhập Nghiên Cứu Khai Cuộc Từ Lichess Study
+              </h2>
+              <p className="text-xs text-stone-500 leading-relaxed">
+                Dán link Lichess Study (ở chế độ Public hoặc Unlisted) — hệ thống tự động lấy toàn bộ các chương, nước đi, nhánh phụ, lời bình và mũi tên màu của HLV.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-stone-600 mb-1">
+                Đường link Lichess Study *
+              </label>
+              <input
+                type="text"
+                value={studyUrlInput}
+                onChange={(e) => setStudyUrlInput(e.target.value)}
+                placeholder="VD: https://lichess.org/study/mBnohmxm"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm focus:border-wood-600 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-stone-600 mb-1">
+                Tên chuyên đề hiển thị trên web (để trống sẽ lấy theo Lichess)
+              </label>
+              <input
+                type="text"
+                value={studyTitleInput}
+                onChange={(e) => setStudyTitleInput(e.target.value)}
+                placeholder="VD: Phòng Thủ Caro-Kann — Thầy Việt"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm focus:border-wood-600 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-stone-600 mb-1">
+                Mô tả ngắn cho học viên (tùy chọn)
+              </label>
+              <textarea
+                rows={2}
+                value={studyDescInput}
+                onChange={(e) => setStudyDescInput(e.target.value)}
+                placeholder="Giới thiệu mục tiêu chuyên đề khai cuộc này..."
+                className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm focus:border-wood-600 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-stone-500 mb-1">
+                Lichess API Token (chỉ cần nếu Study để chế độ Private)
+              </label>
+              <input
+                type="password"
+                value={studyApiToken}
+                onChange={(e) => setStudyApiToken(e.target.value)}
+                placeholder="Tùy chọn: lip_..."
+                className="w-full px-3.5 py-2 rounded-xl border border-stone-200 text-xs focus:border-wood-600 focus:outline-none"
+              />
+            </div>
+
+            {studyError && (
+              <div className="p-3 rounded-xl bg-stone-100 border border-stone-300 text-xs font-semibold text-stone-800">
+                {studyError}
+              </div>
+            )}
+
+            {studySuccess && (
+              <div className="p-3 rounded-xl bg-wood-50 border border-wood-300 text-xs font-semibold text-wood-800 flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{studySuccess}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={importingStudy}
+              className="w-full btn-brown py-3 text-sm flex items-center justify-center gap-2"
+            >
+              {importingStudy ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Đang tải các chương từ Lichess...</span>
+                </>
+              ) : (
+                <>
+                  <Compass className="w-4 h-4" />
+                  <span>Lấy từ Lichess Study & Xuất bản</span>
+                </>
+              )}
+            </button>
+
+            <div className="pt-2 border-t border-stone-200 flex items-center justify-between gap-2">
+              <span className="text-xs text-stone-500">
+                Hoặc nhập từ file .PGN máy tính:
+              </span>
+              <label className="cursor-pointer px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold inline-flex items-center gap-1.5">
+                <Upload className="w-3.5 h-3.5" />
+                <span>Tải file .PGN</span>
+                <input
+                  type="file"
+                  accept=".pgn,text/plain"
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleUploadOpeningPgnFile(e);
+                  }}
+                />
+              </label>
+            </div>
+          </form>
+
+          {/* Existing Opening Studies */}
+          <div className="lg:col-span-7 card-clean p-6 space-y-4">
+            <h2 className="text-lg font-bold text-stone-900">
+              Thư Viện Chuyên Đề Khai Cuộc Hiện Có ({openingStudies.length})
+            </h2>
+
+            {openingStudies.length === 0 ? (
+              <div className="p-10 text-center rounded-xl bg-stone-50 border border-stone-200 text-sm text-stone-500">
+                Chưa có chuyên đề khai cuộc nào.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {openingStudies.map((st) => (
+                  <div
+                    key={st.id}
+                    className="p-4 rounded-xl border border-stone-200 bg-white space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2 py-0.5 rounded bg-stone-900 text-white text-[11px] font-bold">
+                            {st.side === 'black'
+                              ? 'Quân Đen'
+                              : st.side === 'white'
+                              ? 'Quân Trắng'
+                              : 'Trắng & Đen'}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-wood-100 text-wood-800 text-[11px] font-bold">
+                            {st.chapters.length} chương
+                          </span>
+                          {st.lichessUrl && (
+                            <a
+                              href={st.lichessUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-wood-700 hover:underline"
+                            >
+                              <span>Lichess ({st.lichessStudyId})</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
+                        </div>
+                        <h3 className="text-base font-bold text-stone-900">{st.title}</h3>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {(st.lichessStudyId || st.lichessUrl) && (
+                          <button
+                            type="button"
+                            disabled={syncingStudyId === st.id}
+                            onClick={() => {
+                              void handleResyncStudyFromLichess(st);
+                            }}
+                            title="Cập nhật chương & mũi tên mới nhất từ Lichess"
+                            className="px-2.5 py-1.5 rounded-lg border border-stone-300 hover:bg-wood-50 text-xs font-semibold text-stone-800 flex items-center gap-1 disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`w-3.5 h-3.5 ${
+                                syncingStudyId === st.id ? 'animate-spin' : ''
+                              }`}
+                            />
+                            <span>Đồng bộ Lichess</span>
+                          </button>
+                        )}
+
+                        {confirmDeleteStudyId === st.id ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void onDeleteOpeningStudy(st.id);
+                                setConfirmDeleteStudyId(null);
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg bg-stone-900 text-white text-xs font-bold"
+                            >
+                              Xác nhận xóa
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteStudyId(null)}
+                              className="px-2 py-1.5 rounded-lg bg-stone-100 text-stone-700 text-xs font-semibold"
+                            >
+                              Hủy
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteStudyId(st.id)}
+                            className="p-1.5 rounded-lg border border-stone-300 hover:bg-stone-900 hover:text-white text-stone-600"
+                            title="Xóa chuyên đề"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-stone-600 leading-relaxed">
+                      {st.description}
+                    </p>
+
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {st.chapters.map((ch, idx) => (
+                        <span
+                          key={ch.id}
+                          className="px-2 py-0.5 rounded-md bg-stone-50 border border-stone-200 text-[11px] font-medium text-stone-700"
+                        >
+                          {idx + 1}. {ch.title}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       {/* ================================================================= */}

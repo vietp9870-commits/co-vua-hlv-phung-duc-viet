@@ -2,7 +2,9 @@ import React from 'react';
 import {
   BookOpen,
   CalendarCheck,
+  Compass,
   Cpu,
+  Crown,
   Flame,
   Home,
   LogOut,
@@ -21,6 +23,7 @@ interface NavbarProps {
   account: RegisteredAccount;
   profile: KidProfile;
   homeworkCount?: number;
+  advancedCount?: number;
   chatUnreadCount?: number;
   onToggleSound: () => void;
   onLogout: () => void;
@@ -32,6 +35,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   account,
   profile,
   homeworkCount = 0,
+  advancedCount = 0,
   chatUnreadCount = 0,
   onToggleSound,
   onLogout,
@@ -47,6 +51,13 @@ export const Navbar: React.FC<NavbarProps> = ({
   }[] = [
     { id: 'home', label: 'Trang chủ', icon: Home },
     { id: 'daily', label: 'Nhiệm vụ ngày', icon: CalendarCheck },
+    { id: 'openings', label: 'Học khai cuộc', icon: Compass },
+    {
+      id: 'advanced',
+      label: 'Bài tập nâng cao',
+      icon: Crown,
+      badge: advancedCount > 0 ? advancedCount : undefined,
+    },
     {
       id: 'homework',
       label: 'Bài tập về nhà',
